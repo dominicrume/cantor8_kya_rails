@@ -15,6 +15,18 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ### Added
 
+- **Daml, `canton-refusal-record` (not the PyPI package): a commitment the ledger checks.**
+  `step-0-refusal/daml/Preimage.daml`. `Commitment` carries only the hash and the auditor
+  observes it; `PrivateAction` holds the salt, action and detail with the auditor outside it;
+  `Execute` recomputes the hash on the ledger and refuses a mismatch; `Settle` consumes the
+  Commitment and an `ExecutionResult`. The design is from the Canton forum, topic 9505:
+  pmjpawelec on 23 November 2026 (use subtransaction privacy so the hash is computed on ledger
+  without the auditor present) and michaelwhite on 24 November 2026 (separate the promise from
+  the private preimage, and make settlement consume both). Their idea, our tests: 14 scripts in
+  `PreimageTest.daml`, a measurement of the auditor's real update stream in
+  `tools/who_sees_the_preimage.py`, and 11 mutation rows. Additive only; no existing template,
+  choice or field changed, and the package version is not bumped (owner's decision).
+
 - **Pins (SPEC 6f).** A hash chain cannot tell a chain from a fresh valid one: delete the file,
   start again, and it verifies. `head_pin()` and `check_pins()` now give the count and final seal
   to keep elsewhere, and catch truncation, delete-and-restart and replacement with another valid
