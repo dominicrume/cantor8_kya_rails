@@ -53,7 +53,7 @@ import os
 import time
 from typing import Any, Iterable, Mapping, Sequence
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 MAX_AGENT_REF = 256
 __all__ = ["canonical", "seal", "outcome_digest", "verify", "assert_ascii", "Chain",
            "head_pin", "check_pins",
@@ -382,7 +382,8 @@ class Chain:
               rule: str, outcome: str, approved_by: str | None = None,
               ledger: str | None = None, instrument: str = "",
               at: str | None = None, ledger_ref: str = "",
-              agent_ref: str = "") -> dict[str, Any]:
+              agent_ref: str = "",
+              audit: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """Append one receipt and return it.
 
         Most of the time you want `allowed()` or `refused()` instead; this is
@@ -415,6 +416,15 @@ class Chain:
         self-attested for a chain full of these, and only a reader who went and
         looked can raise it. That asymmetry is the whole of SPEC 6a and this
         field does not get an exception from it.
+
+        `audit` is an optional mapping sealed into the receipt alongside every
+        other field. It lets a receipt for work an agent PRODUCED carry the
+        measured quality of that work -- a code-quality reading, the tool and
+        version that produced it, a hash of the full report -- inside the same
+        seal, so altering the recorded quality breaks the chain exactly as
+        altering the amount would. Present only when supplied, so a chain that
+        never uses it seals byte-for-byte as before. Self-attested like every
+        field, and ASCII, for the reason assert_ascii gives.
         """
         if not isinstance(amount, str):
             raise TypeError(
@@ -433,7 +443,8 @@ class Chain:
             raise ValueError("agent_ref must be a string of at most %d characters"
                              % MAX_AGENT_REF)
         r = self._body(what, amount, currency, payee, rule, outcome,
-                       approved_by, ledger, instrument, at, ledger_ref, agent_ref)
+                       approved_by, ledger, instrument, at, ledger_ref, agent_ref,
+                       audit)
         assert_ascii(r)                       # before sealing, never after
         r["seal"] = seal(r, r["prev"])
         self.receipts.append(r)
@@ -442,7 +453,8 @@ class Chain:
     def _body(self, what: str, amount: str, currency: str, payee: str,
               rule: str, outcome: str, approved_by: str | None,
               ledger: str | None, instrument: str, at: str | None,
-              ledger_ref: str, agent_ref: str = "") -> dict[str, Any]:
+              ledger_ref: str, agent_ref: str = "",
+              audit: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """The receipt's fields, before it is sealed.
 
         Split out of stamp() when the optional ledger_ref pushed that function
@@ -472,6 +484,12 @@ class Chain:
         # when there is one, and it establishes nothing: it is an address, not evidence.
         if agent_ref:
             r["agent_ref"] = agent_ref
+        # Present only when there is one, like ledger_ref and agent_ref. It carries
+        # the measured quality of work an agent produced (a code-quality reading and
+        # a hash of the full report) under the same seal, so altering the recorded
+        # quality breaks the chain. Self-attested: an address to re-run, not proof.
+        if audit:
+            r["audit"] = dict(audit)
         return r
 
     def verify(self) -> tuple[bool, int]:
