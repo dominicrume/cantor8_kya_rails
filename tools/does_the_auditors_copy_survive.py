@@ -306,8 +306,9 @@ def verdict(had_it, pruned, still):
         say("the auditor keeping an event the owner no longer has, the")
         say("prune must reach past the event. This build refuses that")
         say("inside a 168h window. Either the event has to be older than")
-        say("168 hours, or the window has to be changed, and I did not find")
-        say("the setting. That is the remaining step.")
+        say("168 hours, or the window has to be changed. UPDATE 24 Nov 2026:")
+        say("the setting is found and the step is run, see")
+        say("tools/prune_past_the_refusals.py.")
     elif pruned and not still:
         say("THE AUDITOR'S COPY DID NOT SURVIVE.")
         say("")
