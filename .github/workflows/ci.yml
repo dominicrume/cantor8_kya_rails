@@ -154,6 +154,9 @@ jobs:
       - name: a KYA-OS delegation pointer rides in agent_ref, is refused when malformed, and changes no assurance level
         run: python3 tests/delegation_ref_smoke.py
 
+      - name: no module in the package evaluates a 3.9+ or 3.10+ type spelling at import, which Python 3.8 cannot run
+        run: python3 tests/py38_lint.py
+
       - name: the Daml tools choose daml or dpm by the package's SDK version
         # MOCKED shims, no Daml SDK needed.
         run: python3 tests/toolchain_smoke.py

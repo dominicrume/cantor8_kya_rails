@@ -39,7 +39,7 @@ import calendar
 import datetime
 import re
 import time
-from typing import Any, Mapping, NamedTuple, Sequence
+from typing import Any, Mapping, NamedTuple, Sequence, Tuple
 
 from . import verify
 
@@ -52,7 +52,7 @@ CANNOT_CHECK = "CANNOT CHECK"
 POLICY, ACCEPTED, REFUSED = "POLICY", "ACCEPTED", "REFUSED"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 MAX_NUMBER = 64                       # characters; also keeps int() far from its digit limit
-Verdict = tuple[str, str]
+Verdict = Tuple[str, str]       # typing.Tuple, not tuple[...]: this line runs at import, and 3.8 cannot subscript tuple
 
 _AMOUNT = re.compile(r"-?[0-9]+(\.[0-9]+)?")
 _CAP = re.compile(r"cap=([0-9]+(?:\.[0-9]+)?) ([^ ]+)")

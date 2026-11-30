@@ -181,6 +181,8 @@ SUITES = [
      "the Go cap check reproduces every verdict in tests/cap_vectors.json"),
     ("python3 tests/delegation_ref_smoke.py", "The record",
      "a delegation pointer rides in agent_ref, a malformed one is refused, and it changes no assurance level"),
+    ("python3 tests/py38_lint.py", "The record",
+     "no module in the package evaluates a 3.9+ or 3.10+ type spelling at import, which Python 3.8 cannot run"),
     ("python3 tests/toolchain_smoke.py", "Toolchain",
      "the Daml tools choose daml or dpm by the package's SDK version, on mocked shims"),
     ("python3 tests/claims_lint.py", "No overclaims",
