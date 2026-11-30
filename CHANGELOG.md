@@ -101,6 +101,21 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ---
 
+## [1.5.0] — 2026-11-29
+
+### Added
+
+- **Sealed `audit` field (`Chain.stamp(..., audit=<mapping>)`).** An optional mapping sealed into the
+  receipt alongside every other field, so a receipt for work an agent PRODUCED can carry the measured
+  quality of that work: a code-quality reading, the tool and version that produced it, and a SHA-256 of
+  the full report. Altering the recorded quality breaks the chain exactly as altering the amount would.
+  Present only when supplied, exactly like `ledger_ref` and `agent_ref`, so every chain already written
+  seals byte-for-byte as before and all 20 conformance vectors are unchanged. Other-language
+  implementations already canonicalise unknown keys, so a chain with `audit` verifies cross-language
+  with no new rule. Self-attested like every field: it records what a reader can re-run against the
+  named hash, not a guarantee the reading is favourable. This is what lets the combined `kya` product
+  seal the code auditor's reading into the receipt in one step (`code_scan_and_stamp`).
+
 ## [1.4.0] — 2026-11-23, published 2026-11-26
 
 ### Added
