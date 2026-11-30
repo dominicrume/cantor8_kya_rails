@@ -59,6 +59,8 @@ __all__ = ["canonical", "seal", "outcome_digest", "verify", "assert_ascii", "Cha
            "head_pin", "check_pins",
            "NonAsciiInReceipt", "BrokenChain", "GENESIS",
            "Policy", "PolicyError", "guard", "attempt", "Refused",
+           "check_cap", "WITHIN_CAP", "VIOLATION", "CANNOT_CHECK",
+           "delegation_ref", "is_delegation_ref",
            "assurance", "SELF_ATTESTED", "ANCHORED", "LEDGER_RECORDED",
            "disclose", "check_disclosure", "refusals_only", "what_this_reveals",
            "mcp"]
@@ -562,5 +564,8 @@ class Chain:
 # only half defined.
 from .policy import Policy, PolicyError          # noqa: E402
 from .guard import Refused, attempt, guard       # noqa: E402
+from .capcheck import (                          # noqa: E402
+    CANNOT_CHECK, VIOLATION, WITHIN_CAP, check_cap)
+from .delegation import delegation_ref, is_delegation_ref   # noqa: E402
 from .disclose import (                          # noqa: E402
     check_disclosure, disclose, refusals_only, what_this_reveals)

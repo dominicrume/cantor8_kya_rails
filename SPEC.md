@@ -433,6 +433,15 @@ Rules:
   the client software name and version sent in an MCP request's `_meta`
   (`io.modelcontextprotocol/clientInfo`). That is a label the caller chose, not an
   authenticated identity.
+- A producer that points at a KYA-OS delegation credential (the Decentralized Identity
+  Foundation's agent identity and delegation format) SHOULD use the scheme
+  `kya-os-delegation:` followed by `sha256:` and exactly 64 lowercase hexadecimal digits,
+  for example `kya-os-delegation:sha256:` plus the digest, 89 characters in all. That is a
+  pointer, not the credential: the receipt does not carry the credential, a reader must
+  obtain it from the issuer or the agent, and holding only the pointer a stranger can confirm
+  that a credential they were handed matches it, and nothing about whether it was valid when
+  the receipt was sealed. The scheme name is this format's own convention. KYA-OS does not
+  define it, and a verifier **MUST NOT** read it as KYA-OS having been consulted.
 - A verifier **MUST NOT** report any level above `self-attested` on the strength of
   `agent_ref` being present, however many entries carry one, and **MUST NOT** treat
   it as having resolved or checked it. A verifier that does resolve it SHOULD say what
@@ -519,6 +528,71 @@ What a witness does NOT do:
 - It does not say who changed the chain. It MUST NOT raise the assurance level (§6a).
 - It is Python only, exercised on localhost only, with no conformance vector.
 
+## 6h. The cap check: replaying the accepted entries against the sealed policy
+
+A chain that verifies (section 7) proves nothing in it was edited. It does not add up the
+amounts, so a chain whose operator accepted 60 and then 60 under a sealed cap of 100 verifies.
+This section says how a stranger holding only the receipts finds that out. It is an OPTIONAL
+profile: an implementation that does not provide it still conforms to sections 1 to 7. It is
+versioned by its own vectors, [`tests/cap_vectors.json`](tests/cap_vectors.json) (profile
+`cap-1`), and changes no seal. Where this text and a vector disagree, the vector wins.
+
+**What it proves, and what it does not.** It proves the LOG is consistent with the policy the
+operator sealed as entry one. It does not prove money moved or did not move: a ledger enforces,
+this reads a record. An operator who writes a false record under a true cap is not caught here.
+
+**The answer** is one of three states, and a check that cannot be made MUST NOT read as one that
+passed:
+
+- `WITHIN THE CAP`: every ACCEPTED entry fits the policy.
+- `VIOLATION`: the first entry that does not, named by its 1-based place in the chain (not by
+  its `n` field).
+- `CANNOT CHECK`: anything else, listed below.
+
+**The procedure.**
+
+1. If the chain does not verify (section 7), the answer is `CANNOT CHECK`.
+2. Entry 1 MUST have `outcome` `POLICY` and a string `rule`, and every character of that
+   string MUST be ASCII; otherwise `CANNOT CHECK`.
+3. Read the policy from `rule`. Everything from the first `; note=` to the end is a note and is
+   never read as a rule. The rest is split on `; `. The first part MUST be
+   `cap=` AMOUNT ` ` CURRENCY, where AMOUNT matches `[0-9]+(\.[0-9]+)?` and CURRENCY is one or
+   more characters other than a space. The second MUST be `allow=[` then the payees separated
+   by `,` then `]`. Every later part MUST be `period=` one to nine digits `s`, or `expires=`
+   followed by text, and each of those at most once. Anything else is unreadable, and an
+   unreadable policy is `CANNOT CHECK`. An empty `expires=` means none; `period=0s` means none.
+4. A number (an AMOUNT, or an entry's `amount`) is at most 64 characters and matches
+   `-?[0-9]+(\.[0-9]+)?`, digits being `0` to `9` only. No exponent, no sign other than a
+   leading `-`, no space, no separator. Arithmetic on numbers is exact decimal arithmetic.
+5. A time is exactly `YYYY-MM-DDTHH:MM:SSZ` with every field two digits (four for the year),
+   a real calendar date and time (seconds 00 to 59), and a year of 1970 or later. Anything
+   else is unreadable.
+6. Replay entries 2 onward in order, with `spent` starting at 0 and the window start at the
+   time of entry 1. If the policy has a period and entry 1's time is unreadable, `CANNOT
+   CHECK`. For each entry:
+   1. If the policy has a period or an `expires`, and this entry's `at` is unreadable, `CANNOT
+      CHECK`.
+   2. If `outcome` is not `ACCEPTED` or `REFUSED`, `CANNOT CHECK`. (Including a second `POLICY`:
+      a policy declared halfway cannot raise a cap.)
+   3. If the policy has a period and `at - window start >= period` (in seconds), the budget
+      starts again: window start becomes `at`, `spent` becomes 0. This happens for every entry,
+      REFUSED included, as the live policy does.
+   4. A `REFUSED` entry changes nothing else.
+   5. An `ACCEPTED` entry is a `VIOLATION` at the first of these that holds, in this order:
+      its `amount` is not a string or not a number; its `currency` is not the policy's; its
+      amount is not greater than zero; its `payee` is not a string, or is not one of the
+      policy's payees; the policy has an `expires`, this entry has a time, and the entry's time
+      written as `YYYY-MM-DDTHH:MM:SSZ` is greater than or equal to `expires` as a string
+      compared byte by byte; `spent` plus the amount is greater than the cap.
+   6. Otherwise add the amount to `spent`.
+7. If every entry passes, the answer is `WITHIN THE CAP`.
+
+**Limits.** A payee containing a comma, or the text `; note=`, cannot be told from the policy's
+own separators. Times have one-second resolution, so a rolling window can differ from the live
+one by up to a second, in the agent's favour. A live policy given a value this grammar refuses
+(an exponent, a number over 64 characters) reads as `CANNOT CHECK` or `VIOLATION` here, which is
+the safe direction.
+
 ## 7. Verification
 
 ```
@@ -576,6 +650,16 @@ each chain, including the failure positions and the ASCII rejections.
 ```bash
 python3 tests/conformance.py      # reference, Python
 node    tests/conformance.js      # reference, JavaScript
+```
+
+An implementation that provides the optional cap check (section 6h) also reproduces every verdict in
+[`tests/cap_vectors.json`](tests/cap_vectors.json). That file is separate on purpose: it adds no
+case kind to `vectors.json`, so an implementation without section 6h is unaffected.
+
+```bash
+python3 tests/cap_conformance.py  # reference, Python
+node    tests/cap_conformance.js  # JavaScript
+cd impl/go && go test ./...       # Go
 ```
 
 Adding an implementation in another language is the most useful contribution

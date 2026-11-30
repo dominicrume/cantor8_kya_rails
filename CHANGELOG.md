@@ -15,6 +15,14 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ### Added
 
+- **`check_cap(receipts)`, SPEC 6h.** `verify()` shows nothing was edited, but never added the amounts, so a chain
+  that accepted 60 and 60 under a cap of 100 verified. `check_cap` replays the ACCEPTED entries against the policy
+  sealed as entry one and answers `WITHIN_CAP`, `VIOLATION` (naming the entry) or `CANNOT_CHECK`. It checks the log
+  against the policy; it does not show that money moved. Python, JavaScript (`impl/js/capcheck.js`) and Go
+  (`impl/go/capcheck.go`) reproduce all 80 cases of the optional `tests/cap_vectors.json`, which is separate from the
+  21 seal vectors so no existing runner changes.
+- **`delegation_ref(digest)` and `is_delegation_ref(value)`.** Build, and recognise, the pointer `kya-os-delegation:sha256:` plus 64 lowercase hex digits for
+  `agent_ref` (SPEC 6e), and refuse a malformed one. A pointer, not the credential, and it computes no digest.
 - **Witness (SPEC 6g).** A pin kept on the chain's own disk is only as safe as that disk. A witness
   is a separate process, run as another user or on another machine, that records each pin with its
   own clock and a MAC (a keyed hash) from a key the agent never holds, and refuses a second,

@@ -136,6 +136,24 @@ jobs:
       - name: an outside timestamp verifies, and a changed file or reply, a refusal, or a missing openssl never reads as verified
         run: python3 tests/anchor_timestamp_smoke.py
 
+      - name: a chain that verifies but went over its sealed cap is named, and one that cannot be read never says within
+        run: python3 tests/cap_check_smoke.py
+
+      - name: the cap vectors are reproducible from the reference, and the reference agrees with the verdicts written from the spec
+        run: python3 tests/make_cap_vectors.py --check
+
+      - name: the cap check in Python reproduces every cap vector
+        run: python3 tests/cap_conformance.py
+
+      - name: the cap check in JavaScript reproduces every cap vector
+        run: node tests/cap_conformance.js
+
+      - name: the cap check in Go reproduces every cap vector
+        run: cd impl/go && go test ./...
+
+      - name: a KYA-OS delegation pointer rides in agent_ref, is refused when malformed, and changes no assurance level
+        run: python3 tests/delegation_ref_smoke.py
+
       - name: the Daml tools choose daml or dpm by the package's SDK version
         # MOCKED shims, no Daml SDK needed.
         run: python3 tests/toolchain_smoke.py
