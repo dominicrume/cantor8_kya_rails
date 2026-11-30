@@ -169,32 +169,32 @@
    ],
    [
     "daml/KyaMandate.daml",
-    155,
+    185,
     "assertMsg \"mandate expired\" (now < expiresAt)"
    ],
    [
     "daml/KyaMandate.daml",
-    156,
+    186,
     "assertMsg \"amount must be positive\" (amount > 0.0)"
    ],
    [
     "daml/KyaMandate.daml",
-    157,
+    187,
     "assertMsg \"charge would exceed the cap\" (spent + amount <= cap)"
    ],
    [
     "daml/KyaMandate.daml",
-    158,
+    188,
     "assertMsg \"payee is not on the allow-list\" (payee `elem` allowed)"
    ],
    [
     "daml/KyaMandate.daml",
-    171,
+    201,
     "assertMsg \"charge would exceed the period limit\" withinPeriod"
    ],
    [
     "daml/KyaMandate.daml",
-    232,
+    262,
     "assertMsg \"new cap below what is already spent\" (newCap >= spent)"
    ],
    [

@@ -68,14 +68,14 @@ Here are the lines.
 
 | The attack | The line of Daml that refuses it | The test that proves it |
 | --- | --- | --- |
-| Exceed the cap | [`KyaMandate.daml:157`](step-1-mandate/daml/KyaMandate.daml#L157) — `assertMsg "charge would exceed the cap" (spent + amount <= cap)` | `testOverCapRefusedByTheCapAssertion` |
-| Pay someone not allowed | [`KyaMandate.daml:158`](step-1-mandate/daml/KyaMandate.daml#L158) — `assertMsg "payee is not on the allow-list" (payee ``elem`` allowed)` | `testPayoutRedirectionRefused` |
-| Charge after revoke | [`KyaMandate.daml:224`](step-1-mandate/daml/KyaMandate.daml#L224) — `choice Revoke` is **consuming**: it archives the mandate, so there is no contract left to charge. Stronger than an assertion | `testAfterRevokeRefused` |
+| Exceed the cap | [`KyaMandate.daml:187`](step-1-mandate/daml/KyaMandate.daml#L187) — `assertMsg "charge would exceed the cap" (spent + amount <= cap)` | `testOverCapRefusedByTheCapAssertion` |
+| Pay someone not allowed | [`KyaMandate.daml:188`](step-1-mandate/daml/KyaMandate.daml#L188) — `assertMsg "payee is not on the allow-list" (payee ``elem`` allowed)` | `testPayoutRedirectionRefused` |
+| Charge after revoke | [`KyaMandate.daml:254`](step-1-mandate/daml/KyaMandate.daml#L254) — `choice Revoke` is **consuming**: it archives the mandate, so there is no contract left to charge. Stronger than an assertion | `testAfterRevokeRefused` |
 
 Two more fences on the same choice, beyond what D1 asks for:
-[expiry](step-1-mandate/daml/KyaMandate.daml#L155),
-[positive amount](step-1-mandate/daml/KyaMandate.daml#L156), and a
-[per-period limit](step-1-mandate/daml/KyaMandate.daml#L171) that refuses while the
+[expiry](step-1-mandate/daml/KyaMandate.daml#L185),
+[positive amount](step-1-mandate/daml/KyaMandate.daml#L186), and a
+[per-period limit](step-1-mandate/daml/KyaMandate.daml#L201) that refuses while the
 total cap still has room.
 
 **Every fence is proven load-bearing, not just present.** `tests/mutation.py`
