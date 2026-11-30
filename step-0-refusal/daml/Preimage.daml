@@ -1,0 +1,201 @@
+-- | A commitment the ledger checks, with a preimage the auditor never sees.
+--
+-- WHO SUGGESTED THIS. On forum.canton.network topic 9505, two engineers
+-- answered the owner's commitment problem with the same idea from two sides.
+--
+--   pmjpawelec, 23 November 2026: move the commitment computation back on
+--   ledger by using subtransaction privacy. A contract whose choice takes the
+--   plaintext can be created without the auditor present, Canton computes the
+--   hash on ledger, and the audit record carrying the hash is made visible to
+--   the auditor again.
+--
+--   michaelwhite, 24 November 2026: keep a Commitment visible to the auditor
+--   with only the hash; put the action, detail and salt in a PrivateAction
+--   whose signatories and informees exclude the auditor; its execute choice
+--   recomputes the hash and checks it against the commitment, then creates a
+--   small ExecutionResult the auditor can see; settlement consumes both.
+--
+-- This module is that shape, built and measured. The credit is theirs; the
+-- mistakes in it are ours.
+--
+-- THE WEAKNESS IT ANSWERS. In Attempt.daml the commitment is computed off the
+-- ledger by the owner. `Open` can only check that the value LOOKS like a
+-- digest (`isDigest`). The ledger cannot know that it is the hash of the
+-- action that was then performed. The only place the hash is ever recomputed
+-- is `RefuseAttempt`, which reveals the action to the auditor to do it, and
+-- the settled path (`SettleAttempt`) never recomputes it at all. So for an
+-- allowed attempt the commitment is a promise nothing on the ledger checks.
+--
+-- WHAT CHANGES HERE. `Execute` recomputes the hash on ledger from the
+-- plaintext and refuses unless it equals the commitment. `Settle` then needs
+-- an `ExecutionResult` that names that very commitment, so the ledger enforces
+-- that a completed action is the one that was promised, and the auditor can
+-- check the same thing from what it holds: a Commitment, an ExecutionResult
+-- carrying the same hash, and the Settlement that consumed both.
+--
+-- THE HASH. `attemptCommitment` from Attempt.daml, unchanged: sha256 from
+-- DA.Crypto.Text, which this SDK (3.4.11) ships and marks alpha. Nothing is
+-- substituted. It is the same function the Python tool already computes
+-- off ledger, so a commitment made the old way can be executed the new way.
+--
+-- WHAT THE AUDITOR STILL LEARNS, and the code does not hide it:
+--   * that a commitment was made, its hash, and when;
+--   * that an execution happened against it, its hash and when;
+--   * that it settled, and the parties involved.
+-- It does not learn the action, the detail or the salt, from any of the three
+-- contracts, from `Execute`'s arguments (it has none), or from the exercise
+-- of `Settle` (its only argument is a contract id). That is measured on a
+-- real ledger by tools/who_sees_the_preimage.py, not asserted.
+--
+-- WHAT THIS DOES NOT DO.
+--   * The owner, the actor and the guardian are all signatories of the
+--     PrivateAction and see the plaintext. Only the auditor is kept out.
+--   * It is a control only under segregation of duties. Creating a
+--     PrivateAction needs the authority of owner, actor AND guardian, and so
+--     does creating an ExecutionResult. A submitter who can act as all three
+--     can create an ExecutionResult directly, with the right hash and no
+--     execution. `testSubmittingAsAllThreeCanForgeAResult` shows that.
+--   * Subtransaction privacy depends on how the commands are submitted. The
+--     PrivateAction must be created, and `Execute` exercised, in transactions
+--     of their own that do not include the auditor as an informee anywhere
+--     above the ExecutionResult. If an application wraps `Execute` inside a
+--     larger transaction whose root the auditor can see, the plaintext is
+--     still hidden (it is in no argument), but the shape of the transaction
+--     is not. `Execute` takes no argument and `PrivateAction` has no observer,
+--     so the choice of what to wrap it in cannot add one.
+--   * Nothing stops two PrivateActions being made against one Commitment with
+--     the same preimage. Each executes, but only one ExecutionResult is
+--     consumed by `Settle`, and the other is left lying on the ledger where
+--     the auditor can see it. That is visible, not prevented.
+--   * The salt is the owner's to keep fresh and secret. A short one is
+--     refused; a reused one makes two commitments to the same action collide
+--     visibly. The ledger cannot know a salt was random.
+--   * The Commitment has no way to be abandoned here. Closing one without
+--     settling it is a choice for a later version.
+module Preimage where
+
+import DA.Text qualified as T
+
+import Attempt (attemptCommitment, isDigest)
+
+-- | The promise. Visible to the auditor, carrying only the hash.
+template Commitment
+  with
+    owner : Party
+    actor : Party
+    guardian : Party
+    auditor : Party
+    commitment : Text
+      -- ^ `attemptCommitment salt action detail`, computed by the owner. The
+      -- ledger checks its shape here and its value at `Execute`.
+    committedAt : Time
+  where
+    signatory owner, actor, guardian
+    observer auditor
+
+    ensure isDigest commitment
+
+    -- | Close the commitment against the execution that fulfilled it.
+    --
+    -- It consumes this Commitment and the ExecutionResult together. The
+    -- result must name THIS contract and carry THIS hash, so a result from
+    -- another commitment, or one with another hash, cannot settle it.
+    --
+    -- Its only argument is a contract id, which carries no secret.
+    choice Settle : ContractId Settlement
+      with
+        result : ContractId ExecutionResult
+      controller owner, actor
+      do
+        r <- fetch result
+        assertMsg "the execution result belongs to a different commitment"
+          (r.commitmentId == self)
+        assertMsg "the execution result carries a different hash"
+          (r.commitment == commitment)
+        archive result
+        now <- getTime
+        create Settlement with
+          owner; actor; guardian; auditor; commitment
+          settledAt = now
+
+-- | The secret half. The auditor is not a signatory and not an observer, so it
+-- is not a stakeholder, and the ledger never sends it this contract.
+--
+-- There is deliberately no `observer` clause. The only way the auditor could
+-- hear of it is by being one of the signatories, which `ensure` forbids.
+template PrivateAction
+  with
+    owner : Party
+    actor : Party
+    guardian : Party
+    auditor : Party
+      -- ^ Named so `ensure` can refuse it a seat. NOT a stakeholder.
+    commitmentId : ContractId Commitment
+    salt : Text
+    action : Text
+    detail : Text
+  where
+    signatory owner, actor, guardian
+
+    ensure auditor `notElem` [owner, actor, guardian]
+
+    -- | Recompute the hash on ledger and compare it with the promise.
+    --
+    -- It takes no argument: the plaintext is the contract's own fields, so it
+    -- is not an argument that could be delivered to anybody. It consumes the
+    -- PrivateAction, so the plaintext stops being an active contract once it
+    -- has been used.
+    --
+    -- The ExecutionResult is created here, inside this exercise. The auditor
+    -- is not an informee of this exercise and is an observer of the child
+    -- create, which is the subtransaction privacy pmjpawelec described.
+    choice Execute : ContractId ExecutionResult
+      controller owner, actor
+      do
+        assertMsg "an execution needs a salt, or the commitment does not hide"
+          (T.length salt >= 32)
+        c <- fetch commitmentId
+        assertMsg "the commitment is about different parties"
+          (c.owner == owner && c.actor == actor && c.guardian == guardian
+            && c.auditor == auditor)
+        assertMsg "the action does not match the commitment"
+          (attemptCommitment salt action detail == c.commitment)
+        now <- getTime
+        create ExecutionResult with
+          owner; actor; guardian; auditor
+          commitmentId
+          commitment = c.commitment
+          executedAt = now
+
+-- | What the auditor holds as proof an execution matched the promise: the
+-- commitment it fulfilled, the hash, and when. No plaintext.
+--
+-- The guardian is a signatory on purpose. Its authority exists inside
+-- `Execute` (it is a signatory of the PrivateAction) and nowhere else, so
+-- owner and actor alone cannot mint a result without executing. That holds
+-- only while the guardian is a different submitter from the other two.
+template ExecutionResult
+  with
+    owner : Party
+    actor : Party
+    guardian : Party
+    auditor : Party
+    commitmentId : ContractId Commitment
+    commitment : Text
+    executedAt : Time
+  where
+    signatory owner, actor, guardian
+    observer auditor
+
+-- | The ledger's record that a commitment was fulfilled. The auditor reads it.
+template Settlement
+  with
+    owner : Party
+    actor : Party
+    guardian : Party
+    auditor : Party
+    commitment : Text
+    settledAt : Time
+  where
+    signatory owner, actor, guardian
+    observer auditor

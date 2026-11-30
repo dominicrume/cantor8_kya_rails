@@ -464,6 +464,78 @@ MUTATIONS = [
      "    signatory owner",
      "python3 tests/daml_tests.py"),
 
+    # The commitment the ledger checks (Preimage.daml). Shape from the Canton
+    # forum, topic 9505: pmjpawelec, 23 November 2026, and michaelwhite, 24
+    # November 2026. Every assertion in that module has a row, and each row
+    # must turn a NAMED test in PreimageTest.daml red. Two rows share a find
+    # text with their neighbour on purpose: they are different mutations of the
+    # same line (guardian removed, observer removed).
+    ("a commitment that is not a digest is accepted, so no execution can ever match it",
+     "step-0-refusal/daml/Preimage.daml",
+     "    ensure isDigest commitment",
+     "    ensure True",
+     "python3 tests/daml_tests.py"),
+
+    ("the auditor can be given a seat in the private action",
+     "step-0-refusal/daml/Preimage.daml",
+     "    ensure auditor `notElem` [owner, actor, guardian]",
+     "    ensure True",
+     "python3 tests/daml_tests.py"),
+
+    ("the private action becomes visible to the auditor",
+     "step-0-refusal/daml/Preimage.daml",
+     "    signatory owner, actor, guardian\n\n    ensure auditor `notElem` [owner, actor, guardian]",
+     "    signatory owner, actor, guardian\n    observer auditor\n\n    ensure auditor `notElem` [owner, actor, guardian]",
+     "python3 tests/daml_tests.py"),
+
+    ("an execution runs with a salt too short to hide the action",
+     "step-0-refusal/daml/Preimage.daml",
+     "          (T.length salt >= 32)",
+     "          True",
+     "python3 tests/daml_tests.py"),
+
+    ("an execution runs against a commitment about other parties",
+     "step-0-refusal/daml/Preimage.daml",
+     "          (c.owner == owner && c.actor == actor && c.guardian == guardian\n            && c.auditor == auditor)",
+     "          True",
+     "python3 tests/daml_tests.py"),
+
+    ("the ledger stops checking the hash against the commitment",
+     "step-0-refusal/daml/Preimage.daml",
+     "          (attemptCommitment salt action detail == c.commitment)",
+     "          True",
+     "python3 tests/daml_tests.py"),
+
+    ("a result from another commitment can settle this one",
+     "step-0-refusal/daml/Preimage.daml",
+     "          (r.commitmentId == self)",
+     "          True",
+     "python3 tests/daml_tests.py"),
+
+    ("a result carrying another hash can settle this commitment",
+     "step-0-refusal/daml/Preimage.daml",
+     "          (r.commitment == commitment)",
+     "          True",
+     "python3 tests/daml_tests.py"),
+
+    ("owner and actor can mint an execution result without the guardian",
+     "step-0-refusal/daml/Preimage.daml",
+     "    executedAt : Time\n  where\n    signatory owner, actor, guardian\n    observer auditor",
+     "    executedAt : Time\n  where\n    signatory owner, actor\n    observer auditor",
+     "python3 tests/daml_tests.py"),
+
+    ("the auditor stops being able to read the execution result",
+     "step-0-refusal/daml/Preimage.daml",
+     "    executedAt : Time\n  where\n    signatory owner, actor, guardian\n    observer auditor",
+     "    executedAt : Time\n  where\n    signatory owner, actor, guardian",
+     "python3 tests/daml_tests.py"),
+
+    ("the private action survives being executed",
+     "step-0-refusal/daml/Preimage.daml",
+     "    choice Execute : ContractId ExecutionResult",
+     "    nonconsuming choice Execute : ContractId ExecutionResult",
+     "python3 tests/daml_tests.py"),
+
     # The auditor observer is the part a transparent chain cannot do: on a
     # ledger, not public, readable by one party named before any of it happened.
     ("the named auditor stops being able to read the refusal",

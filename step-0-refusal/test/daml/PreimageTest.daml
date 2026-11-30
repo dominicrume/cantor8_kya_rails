@@ -1,0 +1,314 @@
+-- The commitment the ledger checks. One test per property, each named for the
+-- property it holds, because a mutation run deletes one assertion at a time
+-- and a NAMED test has to go red.
+--
+-- Shape from forum.canton.network topic 9505: pmjpawelec, 23 November 2026
+-- (subtransaction privacy), michaelwhite, 24 November 2026 (Commitment,
+-- PrivateAction, ExecutionResult, settlement consuming both).
+--
+-- WHAT THESE TESTS CANNOT SHOW. Daml Script reads contracts, not the update
+-- stream, so it cannot see which exercise arguments a party is SENT. That is
+-- why tools/who_sees_the_preimage.py exists, and it is the measurement that
+-- matters for the privacy claim. What is here is what Daml Script can see:
+-- whether the auditor can SEE the PrivateAction as a contract, and whether the
+-- ledger refuses what it should.
+module PreimageTest where
+
+import DA.Assert ((===))
+import DA.Text (isInfixOf)
+import Daml.Script
+
+import Attempt (attemptCommitment)
+import Preimage
+
+salt1 : Text
+salt1 = "f3a81c0d9e2b47a65d18c3f0b7e94a2c"
+
+salt2 : Text
+salt2 = "0b77d4c2a9e1385fd6a4c70e2b95f1d8"
+
+data Cast = Cast
+  with
+    owner : Party
+    actor : Party
+    guardian : Party
+    auditor : Party
+
+cast : Script Cast
+cast = script do
+  o <- allocateParty "Treasury3"
+  a <- allocateParty "Bot3"
+  g <- allocateParty "Compliance3"
+  d <- allocateParty "Auditor3"
+  pure Cast with owner = o; actor = a; guardian = g; auditor = d
+
+all3 : Cast -> SubmitOptions
+all3 c = actAs [c.owner, c.actor, c.guardian]
+
+doers : Cast -> SubmitOptions
+doers c = actAs [c.owner, c.actor]
+
+-- Same shape as tests/KyaSupport.daml in the mandate package: require the
+-- refusal to NAME the rule, since submitMustFail cannot tell one rule from
+-- another that fires on the same input.
+refusedWith : Text -> SubmitOptions -> Commands a -> Script ()
+refusedWith rule who cmds = do
+  result <- trySubmit who cmds
+  case result of
+    Left (FailureStatusError fs) ->
+      assertMsg ("refused, but not by the rule named \"" <> rule <> "\": " <> fs.message)
+                (rule `isInfixOf` fs.message)
+    Left _ ->
+      assertMsg "refused by something other than a failed check in the choice" False
+    Right _ ->
+      assertMsg ("ACCEPTED, but the rule \"" <> rule <> "\" should have refused it") False
+
+commit : Cast -> Text -> Script (ContractId Commitment)
+commit c hash = do
+  now <- getTime
+  submit (all3 c) do
+    createCmd Commitment with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitment = hash; committedAt = now
+
+private : Cast -> ContractId Commitment -> Text -> Text -> Text
+        -> Script (ContractId PrivateAction)
+private c cid s a d =
+  submit (all3 c) do
+    createCmd PrivateAction with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      salt = s; action = a; detail = d
+
+honestCommitment : Cast -> Script (ContractId Commitment)
+honestCommitment c =
+  commit c (attemptCommitment salt1 "withdraw" "amount=900000")
+
+honestPrivate : Cast -> ContractId Commitment -> Script (ContractId PrivateAction)
+honestPrivate c cid = private c cid salt1 "withdraw" "amount=900000"
+
+execute : Cast -> ContractId PrivateAction -> Script (ContractId ExecutionResult)
+execute c pa = submit (doers c) do exerciseCmd pa Execute
+
+-- 1. THE HONEST PATH. Commit, execute on ledger, settle. Nobody but the three
+--    parties and the auditor is involved, and the auditor ends holding the
+--    Settlement with the hash.
+testTheHonestPathSettles : Script ()
+testTheHonestPathSettles = script do
+  c <- cast
+  cid <- honestCommitment c
+  pa <- honestPrivate c cid
+  result <- execute c pa
+  settled <- submit (doers c) do exerciseCmd cid Settle with result
+  Some s <- queryContractId c.auditor settled
+  s.commitment === attemptCommitment salt1 "withdraw" "amount=900000"
+  gone <- queryContractId c.owner cid
+  gone === None
+  usedUp <- queryContractId c.owner result
+  usedUp === None
+
+-- 2. A WRONG PREIMAGE IS REFUSED BY THE LEDGER. The off-ledger commitment of
+--    Attempt.daml could not do this for an allowed attempt. Action, detail and
+--    salt are each tried wrong, and each is refused by the hash rule and not
+--    by some other check.
+testAWrongPreimageIsRefusedByTheLedger : Script ()
+testAWrongPreimageIsRefusedByTheLedger = script do
+  c <- cast
+  cid <- honestCommitment c
+  wrongAction <- private c cid salt1 "transfer" "amount=900000"
+  refusedWith "the action does not match the commitment" (doers c) do
+    exerciseCmd wrongAction Execute
+  wrongDetail <- private c cid salt1 "withdraw" "amount=10"
+  refusedWith "the action does not match the commitment" (doers c) do
+    exerciseCmd wrongDetail Execute
+  wrongSalt <- private c cid salt2 "withdraw" "amount=900000"
+  refusedWith "the action does not match the commitment" (doers c) do
+    exerciseCmd wrongSalt Execute
+
+-- 3. SETTLEMENT WITHOUT THE EXECUTION RESULT IS REFUSED. Settle takes the
+--    result as its argument and consumes it, so with no live result there is
+--    nothing to settle with: a result already used cannot be used twice, and
+--    a Commitment that was never executed has none.
+testSettlementWithoutAnExecutionResultIsRefused : Script ()
+testSettlementWithoutAnExecutionResultIsRefused = script do
+  c <- cast
+  cid <- honestCommitment c
+  pa <- honestPrivate c cid
+  result <- execute c pa
+  _ <- submit (doers c) do exerciseCmd cid Settle with result
+  -- the same result again, against a second commitment of the same action
+  cid2 <- honestCommitment c
+  submitMustFail (doers c) do exerciseCmd cid2 Settle with result
+
+-- 3b. A RESULT FROM ANOTHER COMMITMENT CANNOT SETTLE THIS ONE. Both are real
+--     and live, so it is the ledger's check on the id that refuses it.
+testAResultFromAnotherCommitmentCannotSettle : Script ()
+testAResultFromAnotherCommitmentCannotSettle = script do
+  c <- cast
+  a <- honestCommitment c
+  b <- honestCommitment c
+  paB <- honestPrivate c b
+  resultOfB <- execute c paB
+  refusedWith "the execution result belongs to a different commitment" (doers c) do
+    exerciseCmd a Settle with result = resultOfB
+
+-- 4. THE AUDITOR CANNOT BE AN INFORMEE OF THE PRIVATE ACTION. Three parts:
+--    it cannot be given a seat (ensure), it cannot read the contract, and it
+--    cannot exercise the choice. It CAN read the Commitment and the result.
+testTheAuditorCannotBeAnInformeeOfThePrivateAction : Script ()
+testTheAuditorCannotBeAnInformeeOfThePrivateAction = script do
+  c <- cast
+  cid <- honestCommitment c
+  -- A PrivateAction naming the auditor as the owner, so that the auditor
+  -- would be a signatory, is refused outright.
+  submitMustFail (actAs [c.auditor, c.actor, c.guardian]) do
+    createCmd PrivateAction with
+      owner = c.auditor; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      salt = salt1; action = "withdraw"; detail = "amount=900000"
+  pa <- honestPrivate c cid
+  seenByAuditor <- queryContractId c.auditor pa
+  seenByAuditor === None
+  seenByOwner <- queryContractId c.owner pa
+  case seenByOwner of
+    Some _ -> pure ()
+    None -> abort "the owner cannot see its own PrivateAction"
+  submitMustFail c.auditor do exerciseCmd pa Execute
+  -- and what the auditor is entitled to
+  result <- execute c pa
+  Some _ <- queryContractId c.auditor cid
+  Some r <- queryContractId c.auditor result
+  r.commitment === attemptCommitment salt1 "withdraw" "amount=900000"
+
+-- 4b. The refusal above is the `ensure`, not an accident of authority: the
+--     auditor is also refused when every signatory submits for it.
+testThePrivateActionCannotNameTheAuditorAsAStakeholder : Script ()
+testThePrivateActionCannotNameTheAuditorAsAStakeholder = script do
+  c <- cast
+  cid <- honestCommitment c
+  now <- getTime
+  _ <- submit (actAs [c.auditor, c.actor, c.guardian]) do
+    createCmd Commitment with
+      owner = c.auditor; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitment = attemptCommitment salt1 "a" "b"
+      committedAt = now
+  refusedWith "PrivateAction" (actAs [c.auditor, c.actor, c.guardian]) do
+    createCmd PrivateAction with
+      owner = c.auditor; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      salt = salt1; action = "withdraw"; detail = "amount=900000"
+
+-- 5. A SHORT SALT IS REFUSED. The salt is what makes the hash hide, and a
+--    short one is guessable, so Execute will not run with it.
+testAShortSaltIsRefused : Script ()
+testAShortSaltIsRefused = script do
+  c <- cast
+  let short = "abc"
+  cid <- commit c (attemptCommitment short "withdraw" "amount=900000")
+  pa <- private c cid short "withdraw" "amount=900000"
+  refusedWith "an execution needs a salt" (doers c) do exerciseCmd pa Execute
+
+-- 6. A COMMITMENT THAT IS NOT A DIGEST IS REFUSED, at creation.
+testACommitmentThatIsNotADigestIsRefused : Script ()
+testACommitmentThatIsNotADigestIsRefused = script do
+  c <- cast
+  now <- getTime
+  submitMustFail (all3 c) do
+    createCmd Commitment with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor
+      commitment = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+      committedAt = now
+
+-- 7. A PRIVATE ACTION CANNOT POINT AT A COMMITMENT ABOUT OTHER PARTIES. The
+--    hash is right and everything else is wrong, so only the party check
+--    refuses it. Without it the result would be minted for a different
+--    auditor than the one the commitment was shown to.
+testAPrivateActionCannotPointAtAnotherAuditorsCommitment : Script ()
+testAPrivateActionCannotPointAtAnotherAuditorsCommitment = script do
+  c <- cast
+  other <- allocateParty "OtherAuditor3"
+  cid <- honestCommitment c
+  pa <- submit (all3 c) do
+    createCmd PrivateAction with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = other; commitmentId = cid
+      salt = salt1; action = "withdraw"; detail = "amount=900000"
+  refusedWith "the commitment is about different parties" (doers c) do
+    exerciseCmd pa Execute
+
+-- 8. A RESULT CARRYING ANOTHER HASH CANNOT SETTLE. Forging one takes all three
+--    signatories, which is the limit stated in Preimage.daml, so it is
+--    forged here the only way it can be.
+testSettlementRefusesAResultCarryingAnotherHash : Script ()
+testSettlementRefusesAResultCarryingAnotherHash = script do
+  c <- cast
+  cid <- honestCommitment c
+  now <- getTime
+  forged <- submit (all3 c) do
+    createCmd ExecutionResult with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      commitment = attemptCommitment salt2 "something" "else"
+      executedAt = now
+  refusedWith "the execution result carries a different hash" (doers c) do
+    exerciseCmd cid Settle with result = forged
+
+-- 9. THE LIMIT, SHOWN. Owner and actor alone cannot mint an ExecutionResult:
+--    the guardian's authority exists only inside Execute. A submitter who
+--    holds all three CAN, and Settle then accepts it, because a hash is all
+--    the ledger can compare. This is a control under segregation of duties
+--    and a convention without it, the same as Attempt.daml says of itself.
+testOwnerAndActorCannotForgeAResultWithoutTheGuardian : Script ()
+testOwnerAndActorCannotForgeAResultWithoutTheGuardian = script do
+  c <- cast
+  cid <- honestCommitment c
+  now <- getTime
+  submitMustFail (doers c) do
+    createCmd ExecutionResult with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      commitment = attemptCommitment salt1 "withdraw" "amount=900000"
+      executedAt = now
+
+testSubmittingAsAllThreeCanForgeAResult : Script ()
+testSubmittingAsAllThreeCanForgeAResult = script do
+  c <- cast
+  cid <- honestCommitment c
+  now <- getTime
+  forged <- submit (all3 c) do
+    createCmd ExecutionResult with
+      owner = c.owner; actor = c.actor; guardian = c.guardian
+      auditor = c.auditor; commitmentId = cid
+      commitment = attemptCommitment salt1 "withdraw" "amount=900000"
+      executedAt = now
+  _ <- submit (doers c) do exerciseCmd cid Settle with result = forged
+  pure ()
+
+-- 10. THE LEDGER HASHES WHAT PYTHON HASHES. The digest below was computed in
+--     Python, off the ledger, with the formula tools/who_sees_the_preimage.py
+--     uses, and a commitment made that way executes on ledger here. This is
+--     what lets the owner keep computing the commitment where the secret
+--     lives and still have the ledger check it.
+testTheLedgerHashesWhatPythonHashes : Script ()
+testTheLedgerHashesWhatPythonHashes = script do
+  c <- cast
+  let fromPython = "1ff32f54d36bc3fda17c97a9f339e54a53b7a16a2347b4fb28e4b662ceed4f8e"
+  attemptCommitment salt1 "withdraw" "amount=900000" === fromPython
+  cid <- commit c fromPython
+  pa <- honestPrivate c cid
+  result <- execute c pa
+  _ <- submit (doers c) do exerciseCmd cid Settle with result
+  pure ()
+
+-- 11. THE PLAINTEXT STOPS BEING AN ACTIVE CONTRACT. Execute consumes the
+--     PrivateAction, so a second execution of the same one is impossible.
+testThePrivateActionIsUsedUpByExecuting : Script ()
+testThePrivateActionIsUsedUpByExecuting = script do
+  c <- cast
+  cid <- honestCommitment c
+  pa <- honestPrivate c cid
+  _ <- execute c pa
+  gone <- queryContractId c.owner pa
+  gone === None
+  submitMustFail (doers c) do exerciseCmd pa Execute
