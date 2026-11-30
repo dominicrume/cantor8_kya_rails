@@ -2,6 +2,11 @@
 
 [![ci](https://github.com/dominicrume/cantor8_kya_rails/actions/workflows/ci.yml/badge.svg)](https://github.com/dominicrume/cantor8_kya_rails/actions/workflows/ci.yml)
 
+> Part of **Know Your AgenticAI (`kya`)**, one product, one install. This repo is the
+> receipts engine. The code auditor is the other engine. The `kya` package joins them, so a
+> single tool reads the code an agent produced and seals that reading into the receipt
+> (`code_scan_and_stamp`). Add it once: `claude mcp add kya -- kya mcp`.
+
 **Know Your AgenticAI is the evidence layer that sits under a Canton
 application.**
 
