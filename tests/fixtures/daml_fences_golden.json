@@ -290,6 +290,41 @@
     "assertMsg \"a commitment is a 64 character sha256 digest\""
    ],
    [
+    "daml/Preimage.daml",
+    96,
+    "ensure isDigest commitment"
+   ],
+   [
+    "daml/Preimage.daml",
+    111,
+    "assertMsg \"the execution result belongs to a different commitment\""
+   ],
+   [
+    "daml/Preimage.daml",
+    113,
+    "assertMsg \"the execution result carries a different hash\""
+   ],
+   [
+    "daml/Preimage.daml",
+    140,
+    "ensure auditor `notElem` [owner, actor, guardian]"
+   ],
+   [
+    "daml/Preimage.daml",
+    155,
+    "assertMsg \"an execution needs a salt, or the commitment does not hide\""
+   ],
+   [
+    "daml/Preimage.daml",
+    158,
+    "assertMsg \"the commitment is about different parties\""
+   ],
+   [
+    "daml/Preimage.daml",
+    161,
+    "assertMsg \"the action does not match the commitment\""
+   ],
+   [
     "daml/Refusal.daml",
     85,
     "ensure action /= \"\" && rule /= \"\""
