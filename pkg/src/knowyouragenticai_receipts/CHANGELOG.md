@@ -11,6 +11,25 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ---
 
+## [1.6.0] — 2026-12-03
+
+### Added
+
+- **`ContentGate`.** `Policy` and `guard` enforce a spending rule before the spend happens,
+  sealed either way. `ContentGate` is the same shape generalised to any content rule: a
+  function decides `(allowed, why)` over arbitrary content and context, the decision is
+  sealed into the chain, and `release()` returns the content only on ACCEPTED, raising the
+  same `Refused` `guard.py` already raises otherwise. Built by turning a real one-off demo
+  (an independent researcher's finding that a production AI product cited true facts and
+  never denied an ancestry claim the facts did not support) into a documented primitive:
+  the demo (`identity_gate_demo.py`) now runs on `ContentGate` itself, with its own domain
+  rule, instead of a hand-rolled gate function nothing else could reuse.
+- `kya mcp` and the standalone `knowyouragenticai_receipts` MCP server now write one line to
+  stderr on startup, pointing at a place to say you're running this for real:
+  https://github.com/dominicrume/cantor8_kya_rails/discussions/1. Neither package phones
+  home; the download count on PyPI was the only existing signal, and it is anonymous and
+  aggregate. Set `KYA_NO_BANNER=1` to silence it. Stdout, the JSON-RPC stream, is untouched.
+
 ## [1.5.0] — 2026-11-29
 
 ### Added

@@ -53,12 +53,12 @@ import os
 import time
 from typing import Any, Iterable, Mapping, Sequence
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 MAX_AGENT_REF = 256
 __all__ = ["canonical", "seal", "outcome_digest", "verify", "assert_ascii", "Chain",
            "head_pin", "check_pins",
            "NonAsciiInReceipt", "BrokenChain", "GENESIS",
-           "Policy", "PolicyError", "guard", "attempt", "Refused",
+           "Policy", "PolicyError", "guard", "attempt", "Refused", "ContentGate",
            "assurance", "SELF_ATTESTED", "ANCHORED", "LEDGER_RECORDED",
            "disclose", "check_disclosure", "refusals_only", "what_this_reveals",
            "mcp"]
@@ -580,5 +580,6 @@ class Chain:
 # only half defined.
 from .policy import Policy, PolicyError          # noqa: E402
 from .guard import Refused, attempt, guard       # noqa: E402
+from .content_gate import ContentGate            # noqa: E402
 from .disclose import (                          # noqa: E402
     check_disclosure, disclose, refusals_only, what_this_reveals)

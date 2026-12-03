@@ -860,6 +860,10 @@ def _serve_one(stream: Any) -> bool:
 
 def main() -> int:
     log(f"Starting KYA Receipts MCP Server v{__version__}...")
+    if not os.environ.get("KYA_NO_BANNER"):
+        log("nothing here phones home -- if you're running this for real, say so: "
+            "https://github.com/dominicrume/cantor8_kya_rails/discussions/1 "
+            "(KYA_NO_BANNER=1 to silence)")
     stream = sys.stdin.buffer
     while True:
         try:
