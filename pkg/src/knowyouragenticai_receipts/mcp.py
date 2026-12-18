@@ -521,6 +521,26 @@ def _pin_check(receipts: list[Any], pin_file: str | None) -> dict[str, Any] | No
     return {"matched": pin_ok, "reason": why or "every pin is still in the chain", "pins": len(pins)}
 
 
+def _one_way_violation(r: dict[str, Any], receipts: list[Any]) -> str | None:
+    """Why this one `door_type="one_way"` receipt fails SPEC 6i, or None."""
+    approval_status = r.get("approval_status")
+    approval_ref = r.get("approval_ref")
+    if approval_status and approval_ref:
+        return "carries both approval_status and approval_ref"
+    if approval_status:
+        if approval_status not in ("pending", "approved", "rejected"):
+            return f"unrecognised approval_status {approval_status!r}"
+        return None
+    if approval_ref:
+        prior = receipts[approval_ref - 1] if 0 < approval_ref <= len(receipts) else None
+        if prior is None:
+            return f"approval_ref {approval_ref} does not point at a receipt in this chain"
+        if prior.get("door_type") != "one_way" or prior.get("approval_status") != "approved":
+            return f"approval_ref {approval_ref} does not point at an approved one-way receipt"
+        return None
+    return "one-way door with neither approval_status nor approval_ref"
+
+
 def _door_check(receipts: list[Any]) -> dict[str, Any] | None:
     """Independently re-check every one-way door in the chain against SPEC 6i.
 
@@ -545,24 +565,11 @@ def _door_check(receipts: list[Any]) -> dict[str, Any] | None:
         if not door_type:
             continue
         checked += 1
-        n = r.get("n")
-        approval_status = r.get("approval_status")
-        approval_ref = r.get("approval_ref")
         if door_type != "one_way":
             continue
-        if approval_status and approval_ref:
-            violations.append({"n": n, "reason": "carries both approval_status and approval_ref"})
-        elif approval_status:
-            if approval_status not in ("pending", "approved", "rejected"):
-                violations.append({"n": n, "reason": f"unrecognised approval_status {approval_status!r}"})
-        elif approval_ref:
-            prior = receipts[approval_ref - 1] if 0 < approval_ref <= len(receipts) else None
-            if prior is None:
-                violations.append({"n": n, "reason": f"approval_ref {approval_ref} does not point at a receipt in this chain"})
-            elif prior.get("door_type") != "one_way" or prior.get("approval_status") != "approved":
-                violations.append({"n": n, "reason": f"approval_ref {approval_ref} does not point at an approved one-way receipt"})
-        else:
-            violations.append({"n": n, "reason": "one-way door with neither approval_status nor approval_ref"})
+        reason = _one_way_violation(r, receipts)
+        if reason:
+            violations.append({"n": r.get("n"), "reason": reason})
     if checked == 0:
         return None
     return {"checked": checked, "compliant": not violations, "violations": violations}
@@ -592,6 +599,33 @@ def _tamper_found(check: dict[str, Any] | None) -> bool:
     return check is not None and check.get("matched") is False and check.get("pins", 0) > 0
 
 
+def _all_clean(ok: bool, pin_tampered: bool, witness_tampered: bool,
+                door_violated: bool) -> bool:
+    """`verified`: the chain parses AND none of the three independent
+    tamper checks found anything."""
+    return ok and not pin_tampered and not witness_tampered and not door_violated
+
+
+def _verify_message(receipt_count: int, ok: bool, bad: int | None,
+                     pin_tampered: bool, pin_check: dict[str, Any] | None,
+                     witness_tampered: bool, witness_check: dict[str, Any] | None,
+                     door_violated: bool, door_check: dict[str, Any] | None) -> str:
+    """The one headline sentence `handle_verify` reports, picking the first
+    applicable reason in the same order `verified` itself is computed in."""
+    if not ok:
+        return f"BROKEN at receipt {bad}."
+    if pin_tampered and pin_check is not None:
+        return (f"{receipt_count} receipts; every seal holds but the pin check failed: "
+               f"{pin_check.get('reason')}")
+    if witness_tampered and witness_check is not None:
+        return (f"{receipt_count} receipts; every seal holds but the witness check failed: "
+               f"{witness_check.get('reason')}")
+    if door_violated and door_check is not None:
+        return (f"{receipt_count} receipts; every seal holds but {len(door_check['violations'])} "
+               f"one-way door receipt(s) fail SPEC 6i: {door_check['violations']}")
+    return f"{receipt_count} receipts, every seal holds."
+
+
 def handle_verify(arguments: dict[str, Any], meta: dict[str, Any] | None = None) -> dict[str, Any]:
     loaded = _verify_source(arguments.get("file_path"), arguments.get("receipts_json"))
     if loaded.error or loaded.receipts is None:
@@ -613,21 +647,10 @@ def handle_verify(arguments: dict[str, Any], meta: dict[str, Any] | None = None)
     pin_tampered = _tamper_found(pin_check)
     witness_tampered = _tamper_found(witness_check)
     door_violated = door_check is not None and not door_check["compliant"]
-    verified = ok and not pin_tampered and not witness_tampered and not door_violated
+    verified = _all_clean(ok, pin_tampered, witness_tampered, door_violated)
 
-    if not ok:
-        msg = f"BROKEN at receipt {bad}."
-    elif pin_tampered and pin_check is not None:
-        msg = (f"{len(receipts)} receipts; every seal holds but the pin check failed: "
-               f"{pin_check.get('reason')}")
-    elif witness_tampered and witness_check is not None:
-        msg = (f"{len(receipts)} receipts; every seal holds but the witness check failed: "
-               f"{witness_check.get('reason')}")
-    elif door_violated and door_check is not None:
-        msg = (f"{len(receipts)} receipts; every seal holds but {len(door_check['violations'])} "
-               f"one-way door receipt(s) fail SPEC 6i: {door_check['violations']}")
-    else:
-        msg = f"{len(receipts)} receipts, every seal holds."
+    msg = _verify_message(len(receipts), ok, bad, pin_tampered, pin_check,
+                          witness_tampered, witness_check, door_violated, door_check)
 
     return {
         "content": [{

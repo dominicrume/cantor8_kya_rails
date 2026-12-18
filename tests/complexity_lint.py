@@ -91,6 +91,27 @@ EARNED = {
         "Parses the git-vote bot's comment formats, which differ between an "
         "open vote, a closed vote and a /count-vote. Three formats, one "
         "place.",
+
+    # SPEC 6i (door classification). Each of these mirrors a rule list in
+    # SPEC.md 1:1, the same reason MockLedger.charge is earned above.
+    "pkg/src/knowyouragenticai_receipts/__init__.py:_check_door_classification":
+        "The full SPEC 6i gate in one place: which of the two shapes a "
+        "one-way stamp must take, and the one error for each way it can fail "
+        "to take one. A reader checking the code against SPEC.md 6i reads "
+        "one function top to bottom, not a chain of helpers each hiding "
+        "which error belongs to which clause of the spec.",
+    "pkg/src/knowyouragenticai_receipts/__init__.py:Chain._body":
+        "Four independent 'present only when there is one' fields "
+        "(ledger_ref, agent_ref, audit, the three SPEC 6i door fields), each "
+        "a single guard with a comment naming its spec section. Splitting "
+        "four unrelated one-line additions into four one-line functions adds "
+        "four names for no reader to go look up.",
+    "pkg/src/knowyouragenticai_receipts/mcp.py:_one_way_violation":
+        "The four ways a one-way receipt can fail SPEC 6i, each returning "
+        "its own distinct reason string, in the same order the spec lists "
+        "them. Splitting each case into its own function would mean jumping "
+        "between five places to see that every rule in that spec section has "
+        "exactly one matching check here.",
 }
 
 # Too complicated, not yet fixed, and said plainly rather than dressed up as a

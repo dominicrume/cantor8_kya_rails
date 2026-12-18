@@ -123,6 +123,54 @@ class ApprovalRequired(ValueError):
     """
 
 
+def _check_door_classification(receipts: Sequence[Any], door_type: str,
+                                approval_status: str,
+                                approval_ref: int | None) -> None:
+    """SPEC 6i. Raise ApprovalRequired or ValueError, or do nothing.
+
+    Pulled out of `stamp()` because this validation, not the rest of stamping
+    a receipt, is what pushes that function over the complexity ceiling
+    (tests/complexity_lint.py) -- the two are independent concerns and
+    splitting this one out costs nothing stamp() needs.
+    """
+    if door_type and door_type not in VALID_DOOR_TYPES:
+        raise ValueError("door_type must be one of %r, got %r"
+                         % (VALID_DOOR_TYPES, door_type))
+    if approval_status and approval_status not in VALID_APPROVAL_STATUSES:
+        raise ApprovalRequired(
+            "approval_status must be one of %r, got %r. There is no "
+            "\"auto_approved\": see ApprovalRequired.__doc__."
+            % (VALID_APPROVAL_STATUSES, approval_status))
+    if door_type == "one_way":
+        if approval_ref is not None and approval_status:
+            raise ApprovalRequired(
+                "a one-way stamp is either the decision (approval_status, "
+                "no approval_ref) or the action it gates (approval_ref, no "
+                "approval_status), never both on the same receipt.")
+        if approval_ref is None and not approval_status:
+            raise ApprovalRequired(
+                "door_type=\"one_way\" requires either approval_status "
+                "(this receipt IS the decision) or approval_ref (this "
+                "receipt is the action an earlier decision approved). "
+                "Neither was given, so nothing is sealed.")
+        if approval_ref is not None:
+            gate = None
+            if isinstance(approval_ref, int) and 1 <= approval_ref <= len(receipts):
+                gate = receipts[approval_ref - 1]
+            if (gate is None or gate.get("door_type") != "one_way"
+                    or gate.get("approval_status") != "approved"):
+                raise ApprovalRequired(
+                    "approval_ref=%r does not point at an earlier, sealed "
+                    "door_type=\"one_way\" receipt with "
+                    "approval_status=\"approved\" in this chain. No "
+                    "approval, no seal." % (approval_ref,))
+    elif approval_status or approval_ref is not None:
+        raise ApprovalRequired(
+            "approval_status and approval_ref only apply to "
+            "door_type=\"one_way\"; this stamp is %r."
+            % (door_type or "unclassified",))
+
+
 def canonical(obj: Any) -> str:
     """The exact bytes that get hashed: sorted keys, no spaces, ASCII-escaped."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -499,42 +547,8 @@ class Chain:
             raise ValueError("agent_ref must be a string of at most %d characters"
                              % MAX_AGENT_REF)
 
-        if door_type and door_type not in VALID_DOOR_TYPES:
-            raise ValueError("door_type must be one of %r, got %r"
-                             % (VALID_DOOR_TYPES, door_type))
-        if approval_status and approval_status not in VALID_APPROVAL_STATUSES:
-            raise ApprovalRequired(
-                "approval_status must be one of %r, got %r. There is no "
-                "\"auto_approved\": see ApprovalRequired.__doc__."
-                % (VALID_APPROVAL_STATUSES, approval_status))
-        if door_type == "one_way":
-            if approval_ref is not None and approval_status:
-                raise ApprovalRequired(
-                    "a one-way stamp is either the decision (approval_status, "
-                    "no approval_ref) or the action it gates (approval_ref, no "
-                    "approval_status), never both on the same receipt.")
-            if approval_ref is None and not approval_status:
-                raise ApprovalRequired(
-                    "door_type=\"one_way\" requires either approval_status "
-                    "(this receipt IS the decision) or approval_ref (this "
-                    "receipt is the action an earlier decision approved). "
-                    "Neither was given, so nothing is sealed.")
-            if approval_ref is not None:
-                gate = None
-                if isinstance(approval_ref, int) and 1 <= approval_ref <= len(self.receipts):
-                    gate = self.receipts[approval_ref - 1]
-                if (gate is None or gate.get("door_type") != "one_way"
-                        or gate.get("approval_status") != "approved"):
-                    raise ApprovalRequired(
-                        "approval_ref=%r does not point at an earlier, sealed "
-                        "door_type=\"one_way\" receipt with "
-                        "approval_status=\"approved\" in this chain. No "
-                        "approval, no seal." % (approval_ref,))
-        elif approval_status or approval_ref is not None:
-            raise ApprovalRequired(
-                "approval_status and approval_ref only apply to "
-                "door_type=\"one_way\"; this stamp is %r."
-                % (door_type or "unclassified",))
+        _check_door_classification(self.receipts, door_type, approval_status,
+                                    approval_ref)
 
         r = self._body(what, amount, currency, payee, rule, outcome,
                        approved_by, ledger, instrument, at, ledger_ref, agent_ref,
