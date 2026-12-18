@@ -24,6 +24,9 @@ against what already exists:
   where Federico Rodriguez and PREDGE each gave away the idea that made it work
 * [What RFP 27 already covers](docs/rfp-27-overlap.md), all three open
   proposals including this one, interest declared in the first line
+* [Credit](CREDITS.md), the seven people across three months who corrected or
+  shaped this design in public, named with the date, the thread and what
+  shipped because of them
 
 Every log records what your application did. The question an auditor, a counterparty
 or a regulator actually asks is the other one: *what did it try, and what
