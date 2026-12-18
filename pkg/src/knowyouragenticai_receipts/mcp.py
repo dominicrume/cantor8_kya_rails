@@ -521,29 +521,127 @@ def _pin_check(receipts: list[Any], pin_file: str | None) -> dict[str, Any] | No
     return {"matched": pin_ok, "reason": why or "every pin is still in the chain", "pins": len(pins)}
 
 
+def _door_check(receipts: list[Any]) -> dict[str, Any] | None:
+    """Independently re-check every one-way door in the chain against SPEC 6h.
+
+    `Chain.stamp()` refuses to write a malformed one-way receipt, but that
+    guarantee is only as good as trusting whoever produced the file: a chain
+    handed to `kya_verify` was not necessarily written by this library, and
+    even one that was could have been hand-edited and fully re-sealed by
+    someone with the run of it (the same reason `_tamper_found` exists for
+    pins). A verifier that only replayed the hash chain would call that
+    internally consistent. This re-derives SPEC 6h's own rule from the
+    receipts themselves: every `door_type="one_way"` receipt must be an
+    APPROVAL (`approval_status` set, no `approval_ref`) or an ACTION
+    (`approval_ref` pointing at a prior receipt that is itself a one-way
+    APPROVAL with `approval_status="approved"`). Returns None when the chain
+    never uses `door_type` at all, so an unclassified chain carries no new
+    field in `kya_verify`'s output.
+    """
+    violations = []
+    checked = 0
+    for r in receipts:
+        door_type = r.get("door_type")
+        if not door_type:
+            continue
+        checked += 1
+        n = r.get("n")
+        approval_status = r.get("approval_status")
+        approval_ref = r.get("approval_ref")
+        if door_type != "one_way":
+            continue
+        if approval_status and approval_ref:
+            violations.append({"n": n, "reason": "carries both approval_status and approval_ref"})
+        elif approval_status:
+            if approval_status not in ("pending", "approved", "rejected"):
+                violations.append({"n": n, "reason": f"unrecognised approval_status {approval_status!r}"})
+        elif approval_ref:
+            prior = receipts[approval_ref - 1] if 0 < approval_ref <= len(receipts) else None
+            if prior is None:
+                violations.append({"n": n, "reason": f"approval_ref {approval_ref} does not point at a receipt in this chain"})
+            elif prior.get("door_type") != "one_way" or prior.get("approval_status") != "approved":
+                violations.append({"n": n, "reason": f"approval_ref {approval_ref} does not point at an approved one-way receipt"})
+        else:
+            violations.append({"n": n, "reason": "one-way door with neither approval_status nor approval_ref"})
+    if checked == 0:
+        return None
+    return {"checked": checked, "compliant": not violations, "violations": violations}
+
+
+def _tamper_found(check: dict[str, Any] | None) -> bool:
+    """True when `check` (a pin_check or witness_check) established an actual
+    mismatch, not just that nothing could be checked.
+
+    FINDING (Tolu David, independently reproduced): removing a REFUSED
+    receipt from the middle of a saved chain and re-sealing the remainder
+    still verifies -- the seal algorithm only promises internal consistency,
+    not that nothing was cut out. A `pin_file` is exactly the mechanism that
+    catches this (the pin recorded a receipt count the shortened chain no
+    longer has, so `check_pins` reports it "truncated"), and it did: the
+    nested `pin_check.matched` came back False. But the headline `verified`
+    field stayed True and `message` still read "every seal holds", because
+    neither ever looked at `pin_check`. A caller reading only the two fields
+    the message text itself promises was told the opposite of what the
+    detailed evidence beside it said.
+
+    `pins == 0` means nothing was there to compare against -- an unreadable
+    or empty pin/witness log -- which is a reason verification is
+    inconclusive, not evidence that the chain was tampered with. Only a
+    comparison that actually ran and failed counts here.
+    """
+    return check is not None and check.get("matched") is False and check.get("pins", 0) > 0
+
+
 def handle_verify(arguments: dict[str, Any], meta: dict[str, Any] | None = None) -> dict[str, Any]:
     loaded = _verify_source(arguments.get("file_path"), arguments.get("receipts_json"))
     if loaded.error or loaded.receipts is None:
         return _err_res(loaded.error or "No receipts to verify.")
     receipts, ok, bad = loaded.receipts, loaded.ok, loaded.broken_at
     head = receipts[-1].get("seal", GENESIS) if receipts else GENESIS
-    msg = f"{len(receipts)} receipts, every seal holds." if ok else f"BROKEN at receipt {bad}."
     _remember(arguments.get("pin_file"))
     pin_check = _pin_check(receipts, arguments.get("pin_file"))
     witness_check = _witness_check(receipts, _witness_url(), _witness_key_file())
+    door_check = _door_check(receipts)
+
+    # The headline must not contradict the detailed evidence it sits beside:
+    # a chain whose seals all hold can still be missing a receipt that was
+    # cut out and the remainder re-sealed around the gap, or can carry a
+    # one-way action that does not actually trace back to an approval.
+    # `pin_check`, `witness_check` and `door_check` are what catch those; when
+    # any of them does, `verified` says so too, not just the field a casual
+    # caller might not read down to.
+    pin_tampered = _tamper_found(pin_check)
+    witness_tampered = _tamper_found(witness_check)
+    door_violated = door_check is not None and not door_check["compliant"]
+    verified = ok and not pin_tampered and not witness_tampered and not door_violated
+
+    if not ok:
+        msg = f"BROKEN at receipt {bad}."
+    elif pin_tampered and pin_check is not None:
+        msg = (f"{len(receipts)} receipts; every seal holds but the pin check failed: "
+               f"{pin_check.get('reason')}")
+    elif witness_tampered and witness_check is not None:
+        msg = (f"{len(receipts)} receipts; every seal holds but the witness check failed: "
+               f"{witness_check.get('reason')}")
+    elif door_violated and door_check is not None:
+        msg = (f"{len(receipts)} receipts; every seal holds but {len(door_check['violations'])} "
+               f"one-way door receipt(s) fail SPEC 6h: {door_check['violations']}")
+    else:
+        msg = f"{len(receipts)} receipts, every seal holds."
 
     return {
         "content": [{
             "type": "text",
             "text": json.dumps({
-                "verified": ok,
+                "verified": verified,
                 "receipt_count": len(receipts),
                 "head": head,
                 "broken_at_receipt": bad if not ok else None,
                 "message": msg,
                 "pin_check": pin_check,
                 "witness_check": witness_check,
-                "note": "Proves no entry was edited. Proving no tail deletion or backdating requires comparing the head seal against an external anchor. With a pin_file it also shows the chain still contains every pin it was given; a pin kept on the same disk as the chain is only as safe as that disk, and a pin never says who changed what. It does not raise the assurance level. If the operator set KYA_WITNESS_URL it also compares the chain against a separate witness; its MACs are checked only if the operator set KYA_WITNESS_KEY_FILE, a key the agent must never hold, and a MAC is symmetric so it proves nothing to anyone without that key."
+                "door_check": door_check,
+                "note": "Proves no entry was edited. Proving no tail deletion or backdating requires comparing the head seal against an external anchor. With a pin_file it also shows the chain still contains every pin it was given, and `verified` goes false if it does not; a pin kept on the same disk as the chain is only as safe as that disk, and a pin never says who changed what. It does not raise the assurance level. If the operator set KYA_WITNESS_URL it also compares the chain against a separate witness the same way; its MACs are checked only if the operator set KYA_WITNESS_KEY_FILE, a key the agent must never hold, and a MAC is symmetric so it proves nothing to anyone without that key. If any receipt sets door_type, door_check independently re-derives SPEC 6h: a one-way receipt must be an approval or must point at one, and `verified` goes false if any does not."
             }, indent=2)
         }]
     }

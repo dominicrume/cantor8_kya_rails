@@ -53,17 +53,26 @@ import os
 import time
 from typing import Any, Iterable, Mapping, Sequence
 
-__version__ = "1.6.0"
+__version__ = "1.7.0"
 MAX_AGENT_REF = 256
 __all__ = ["canonical", "seal", "outcome_digest", "verify", "assert_ascii", "Chain",
            "head_pin", "check_pins",
-           "NonAsciiInReceipt", "BrokenChain", "GENESIS",
+           "NonAsciiInReceipt", "BrokenChain", "ApprovalRequired",
+           "VALID_DOOR_TYPES", "VALID_APPROVAL_STATUSES", "GENESIS",
            "Policy", "PolicyError", "guard", "attempt", "Refused", "ContentGate",
            "assurance", "SELF_ATTESTED", "ANCHORED", "LEDGER_RECORDED",
            "disclose", "check_disclosure", "refusals_only", "what_this_reveals",
            "mcp"]
 
 GENESIS = "GENESIS"
+
+# SPEC 6h. "two_way" is reversible (an analyst can catch a mistake on review);
+# "one_way" is consequential (closing an alert, moving money, disabling an
+# account) and gates on ApprovalRequired. Absent entirely, a receipt carries
+# neither field and is unclassified -- not failed, flagged, like every field
+# this format added after 1.0.
+VALID_DOOR_TYPES = ("two_way", "one_way")
+VALID_APPROVAL_STATUSES = ("pending", "approved", "rejected")
 
 
 class NonAsciiInReceipt(ValueError):
@@ -82,6 +91,33 @@ class BrokenChain(ValueError):
     Extending a chain whose history has been altered produces more entries that
     look correct on their own while resting on something that is not. The break
     must be dealt with, not built on.
+    """
+
+
+class ApprovalRequired(ValueError):
+    """Refusing to seal a one-way-door receipt with no valid approval behind it.
+
+    A two-way door (SPEC: `door_type="two_way"`) is reversible, so it seals with
+    nothing extra -- a mistake there is caught on review. A one-way door is not:
+    closing an alert, moving money, disabling an account. For those, `stamp()`
+    takes one of two shapes, and refuses anything else:
+
+      * an APPROVAL receipt: `door_type="one_way"`, `approval_status` set to
+        "pending", "approved" or "rejected", no `approval_ref`. This is the
+        record of a decision, written under `approved_by` like every receipt.
+      * an ACTION receipt: `door_type="one_way"`, `approval_ref` pointing at the
+        `n` of an earlier receipt in THIS chain. That receipt must itself be
+        `door_type="one_way"` with `approval_status="approved"`, or this raises.
+
+    There is no "auto_approved": a two-way door needs no approval field at all,
+    and a one-way door is never approved by default, so the value never had a
+    use -- silently accepting it would have let a one-way action skip the gate
+    by naming the one status this chain cannot check.
+
+    This checks a POINTER exists and says "approved", the same self-attested
+    guarantee as the rest of the format (SPEC 6a): it proves a decision was
+    sealed into this chain before the action was, not that the decision was the
+    right one, or made by someone with the authority to make it.
     """
 
 
@@ -383,7 +419,9 @@ class Chain:
               ledger: str | None = None, instrument: str = "",
               at: str | None = None, ledger_ref: str = "",
               agent_ref: str = "",
-              audit: Mapping[str, Any] | None = None) -> dict[str, Any]:
+              audit: Mapping[str, Any] | None = None,
+              door_type: str = "", approval_status: str = "",
+              approval_ref: int | None = None) -> dict[str, Any]:
         """Append one receipt and return it.
 
         Most of the time you want `allowed()` or `refused()` instead; this is
@@ -425,6 +463,22 @@ class Chain:
         altering the amount would. Present only when supplied, so a chain that
         never uses it seals byte-for-byte as before. Self-attested like every
         field, and ASCII, for the reason assert_ascii gives.
+
+        `door_type` (SPEC 6h) marks a receipt "two_way" (reversible, review
+        catches a mistake) or "one_way" (consequential: a payment, closing an
+        alert, disabling an account). Leave it unset for anything in between --
+        unclassified is flagged, not failed, same as a chain from before this
+        field existed.
+
+        A "one_way" stamp takes exactly one of two shapes, and raises
+        ApprovalRequired for anything else:
+          * `approval_status` set ("pending", "approved" or "rejected"), no
+            `approval_ref`: this receipt IS the decision, under `approved_by`.
+          * `approval_ref` set to the `n` of an earlier receipt in this same
+            chain: this receipt is the ACTION the decision gates, and that
+            earlier receipt must be `door_type="one_way"` with
+            `approval_status="approved"`, or this call raises and nothing is
+            sealed. There is no "auto_approved" -- see ApprovalRequired.
         """
         if not isinstance(amount, str):
             raise TypeError(
@@ -442,9 +496,47 @@ class Chain:
         if agent_ref and (not isinstance(agent_ref, str) or len(agent_ref) > MAX_AGENT_REF):
             raise ValueError("agent_ref must be a string of at most %d characters"
                              % MAX_AGENT_REF)
+
+        if door_type and door_type not in VALID_DOOR_TYPES:
+            raise ValueError("door_type must be one of %r, got %r"
+                             % (VALID_DOOR_TYPES, door_type))
+        if approval_status and approval_status not in VALID_APPROVAL_STATUSES:
+            raise ApprovalRequired(
+                "approval_status must be one of %r, got %r. There is no "
+                "\"auto_approved\": see ApprovalRequired.__doc__."
+                % (VALID_APPROVAL_STATUSES, approval_status))
+        if door_type == "one_way":
+            if approval_ref is not None and approval_status:
+                raise ApprovalRequired(
+                    "a one-way stamp is either the decision (approval_status, "
+                    "no approval_ref) or the action it gates (approval_ref, no "
+                    "approval_status), never both on the same receipt.")
+            if approval_ref is None and not approval_status:
+                raise ApprovalRequired(
+                    "door_type=\"one_way\" requires either approval_status "
+                    "(this receipt IS the decision) or approval_ref (this "
+                    "receipt is the action an earlier decision approved). "
+                    "Neither was given, so nothing is sealed.")
+            if approval_ref is not None:
+                gate = None
+                if isinstance(approval_ref, int) and 1 <= approval_ref <= len(self.receipts):
+                    gate = self.receipts[approval_ref - 1]
+                if (gate is None or gate.get("door_type") != "one_way"
+                        or gate.get("approval_status") != "approved"):
+                    raise ApprovalRequired(
+                        "approval_ref=%r does not point at an earlier, sealed "
+                        "door_type=\"one_way\" receipt with "
+                        "approval_status=\"approved\" in this chain. No "
+                        "approval, no seal." % (approval_ref,))
+        elif approval_status or approval_ref is not None:
+            raise ApprovalRequired(
+                "approval_status and approval_ref only apply to "
+                "door_type=\"one_way\"; this stamp is %r."
+                % (door_type or "unclassified",))
+
         r = self._body(what, amount, currency, payee, rule, outcome,
                        approved_by, ledger, instrument, at, ledger_ref, agent_ref,
-                       audit)
+                       audit, door_type, approval_status, approval_ref)
         assert_ascii(r)                       # before sealing, never after
         r["seal"] = seal(r, r["prev"])
         self.receipts.append(r)
@@ -454,7 +546,9 @@ class Chain:
               rule: str, outcome: str, approved_by: str | None,
               ledger: str | None, instrument: str, at: str | None,
               ledger_ref: str, agent_ref: str = "",
-              audit: Mapping[str, Any] | None = None) -> dict[str, Any]:
+              audit: Mapping[str, Any] | None = None,
+              door_type: str = "", approval_status: str = "",
+              approval_ref: int | None = None) -> dict[str, Any]:
         """The receipt's fields, before it is sealed.
 
         Split out of stamp() when the optional ledger_ref pushed that function
@@ -490,6 +584,16 @@ class Chain:
         # quality breaks the chain. Self-attested: an address to re-run, not proof.
         if audit:
             r["audit"] = dict(audit)
+        # SPEC 6h. Present only when there is one, like the three fields above:
+        # a chain that never classifies a door seals byte-for-byte as it did
+        # before this existed. approval_ref is an int, not a string, because it
+        # names a position in THIS chain (`n`), not an address outside it.
+        if door_type:
+            r["door_type"] = door_type
+        if approval_status:
+            r["approval_status"] = approval_status
+        if approval_ref is not None:
+            r["approval_ref"] = approval_ref
         return r
 
     def verify(self) -> tuple[bool, int]:

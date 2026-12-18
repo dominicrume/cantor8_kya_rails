@@ -15,6 +15,31 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ### Added
 
+- **Door classification: `door_type`, `approval_status`, `approval_ref` (SPEC 6h).** A
+  two-way door is reversible (an analyst can catch a mistake on review); a one-way door is
+  not (closing an alert, moving money, disabling an account), and the whole point of
+  telling them apart is to gate the one-way kind on a real decision instead of trusting the
+  agent's own word that it checked. `door_type` is one of `VALID_DOOR_TYPES` (`"two_way"` or
+  `"one_way"`) and `approval_status` one of `VALID_APPROVAL_STATUSES` (`"pending"`,
+  `"approved"`, `"rejected"`). `stamp(door_type="one_way", ...)` now accepts exactly
+  two shapes and raises `ApprovalRequired` for anything else: an APPROVAL receipt
+  (`approval_status` set to `"pending"`, `"approved"` or `"rejected"`, no `approval_ref`,
+  written under `approved_by` like every receipt), or an ACTION receipt (`approval_ref`
+  pointing at the `n` of an earlier receipt in the same chain, which must itself be
+  `door_type="one_way"` with `approval_status="approved"`). A rejected or pending decision,
+  a reference to the wrong kind of receipt, or no reference at all, all raise and seal
+  nothing: no approval, no seal. There is no `"auto_approved"`: a two-way door needs no
+  approval field, and a one-way door is never approved by default, so that value is
+  rejected outright rather than given a meaning that would let a one-way action skip the
+  gate. `door_type`, `approval_status` and `approval_ref` are present only when supplied,
+  so a chain that never classifies a door seals byte-for-byte as before. Like `ledger_ref`
+  (SPEC 6a), this is self-attested: it proves a decision was sealed into the chain before
+  the action was, not that the decision was the right one. Python only so far, no
+  conformance vector yet, `tests/door_smoke.py` (17 checks: both accepted shapes, both
+  refused shapes, a rejected decision, a pending decision, a reference to nothing, a
+  reference to an unclassified receipt, `auto_approved` rejected everywhere, and a decision
+  and an action refused as the same receipt).
+
 - **Witness (SPEC 6g).** A pin kept on the chain's own disk is only as safe as that disk. A witness
   is a separate process, run as another user or on another machine, that records each pin with its
   own clock and a MAC (a keyed hash) from a key the agent never holds, and refuses a second,
