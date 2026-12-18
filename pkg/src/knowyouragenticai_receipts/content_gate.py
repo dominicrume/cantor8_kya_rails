@@ -52,14 +52,14 @@ by passing a different `enforced_by`.
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Tuple
 
 from . import Chain
 from .guard import SELF_ATTESTED, Refused
 
 __all__ = ["ContentGate"]
 
-RuleResult = tuple[bool, str]
+RuleResult = Tuple[bool, str]
 Rule = Callable[..., RuleResult]
 
 

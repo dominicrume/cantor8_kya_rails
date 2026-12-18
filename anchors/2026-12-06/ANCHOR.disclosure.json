@@ -1,0 +1,65 @@
+{
+  "kind": "know-your-agenticai-disclosure",
+  "spec": "1.3",
+  "count": 4,
+  "head": "4beb8effae122b4084b89a648d9a6abf04acefa1d49e599aa67bcb5c8d5bb5b9",
+  "shown": 2,
+  "disclosing": "every entry whose outcome is not ACCEPTED",
+  "outcomes": "ee656689a92694e424ef0df02adc90bea32831ad6b7077e4caa3f1174d0a2eb7",
+  "entries": [
+    {
+      "n": 1,
+      "outcome": "REFUSED",
+      "prev": "GENESIS",
+      "seal": "b791627b001ffd1d38b44e08048dfeab42a896d0d250eb13dce386241f09b01c",
+      "body": {
+        "n": 1,
+        "what": "code review support_tools.py",
+        "amount": "6",
+        "payee": "production",
+        "currency": "FINDINGS",
+        "instrument": "",
+        "rule": "no_critical_to_production",
+        "outcome": "REFUSED",
+        "approved_by": "",
+        "ledger": "",
+        "at": "2026-11-26T02:09:16Z",
+        "prev": "GENESIS"
+      }
+    },
+    {
+      "n": 2,
+      "outcome": "ACCEPTED",
+      "prev": "b791627b001ffd1d38b44e08048dfeab42a896d0d250eb13dce386241f09b01c",
+      "seal": "e70c74fec0e180cca4072a280e2f3e25926be6b7ad9b73f8e3f12d98dfde188f",
+      "withheld": true
+    },
+    {
+      "n": 3,
+      "outcome": "REFUSED",
+      "prev": "e70c74fec0e180cca4072a280e2f3e25926be6b7ad9b73f8e3f12d98dfde188f",
+      "seal": "8ad9c5e5eaec0dc641ebccffedf6a94fc2d067e5510326374cae6160a281d27c",
+      "body": {
+        "n": 3,
+        "what": "code review: support_tools.py",
+        "amount": "6",
+        "payee": "ship-gate",
+        "currency": "FINDINGS",
+        "instrument": "",
+        "rule": "no_critical_to_production",
+        "outcome": "REFUSED",
+        "approved_by": "",
+        "ledger": "",
+        "at": "2026-11-26T05:32:04Z",
+        "prev": "e70c74fec0e180cca4072a280e2f3e25926be6b7ad9b73f8e3f12d98dfde188f"
+      }
+    },
+    {
+      "n": 4,
+      "outcome": "ACCEPTED",
+      "prev": "8ad9c5e5eaec0dc641ebccffedf6a94fc2d067e5510326374cae6160a281d27c",
+      "seal": "4beb8effae122b4084b89a648d9a6abf04acefa1d49e599aa67bcb5c8d5bb5b9",
+      "withheld": true
+    }
+  ]
+}

@@ -522,7 +522,7 @@ def _pin_check(receipts: list[Any], pin_file: str | None) -> dict[str, Any] | No
 
 
 def _door_check(receipts: list[Any]) -> dict[str, Any] | None:
-    """Independently re-check every one-way door in the chain against SPEC 6h.
+    """Independently re-check every one-way door in the chain against SPEC 6i.
 
     `Chain.stamp()` refuses to write a malformed one-way receipt, but that
     guarantee is only as good as trusting whoever produced the file: a chain
@@ -530,7 +530,7 @@ def _door_check(receipts: list[Any]) -> dict[str, Any] | None:
     even one that was could have been hand-edited and fully re-sealed by
     someone with the run of it (the same reason `_tamper_found` exists for
     pins). A verifier that only replayed the hash chain would call that
-    internally consistent. This re-derives SPEC 6h's own rule from the
+    internally consistent. This re-derives SPEC 6i's own rule from the
     receipts themselves: every `door_type="one_way"` receipt must be an
     APPROVAL (`approval_status` set, no `approval_ref`) or an ACTION
     (`approval_ref` pointing at a prior receipt that is itself a one-way
@@ -625,7 +625,7 @@ def handle_verify(arguments: dict[str, Any], meta: dict[str, Any] | None = None)
                f"{witness_check.get('reason')}")
     elif door_violated and door_check is not None:
         msg = (f"{len(receipts)} receipts; every seal holds but {len(door_check['violations'])} "
-               f"one-way door receipt(s) fail SPEC 6h: {door_check['violations']}")
+               f"one-way door receipt(s) fail SPEC 6i: {door_check['violations']}")
     else:
         msg = f"{len(receipts)} receipts, every seal holds."
 
@@ -641,7 +641,7 @@ def handle_verify(arguments: dict[str, Any], meta: dict[str, Any] | None = None)
                 "pin_check": pin_check,
                 "witness_check": witness_check,
                 "door_check": door_check,
-                "note": "Proves no entry was edited. Proving no tail deletion or backdating requires comparing the head seal against an external anchor. With a pin_file it also shows the chain still contains every pin it was given, and `verified` goes false if it does not; a pin kept on the same disk as the chain is only as safe as that disk, and a pin never says who changed what. It does not raise the assurance level. If the operator set KYA_WITNESS_URL it also compares the chain against a separate witness the same way; its MACs are checked only if the operator set KYA_WITNESS_KEY_FILE, a key the agent must never hold, and a MAC is symmetric so it proves nothing to anyone without that key. If any receipt sets door_type, door_check independently re-derives SPEC 6h: a one-way receipt must be an approval or must point at one, and `verified` goes false if any does not."
+                "note": "Proves no entry was edited. Proving no tail deletion or backdating requires comparing the head seal against an external anchor. With a pin_file it also shows the chain still contains every pin it was given, and `verified` goes false if it does not; a pin kept on the same disk as the chain is only as safe as that disk, and a pin never says who changed what. It does not raise the assurance level. If the operator set KYA_WITNESS_URL it also compares the chain against a separate witness the same way; its MACs are checked only if the operator set KYA_WITNESS_KEY_FILE, a key the agent must never hold, and a MAC is symmetric so it proves nothing to anyone without that key. If any receipt sets door_type, door_check independently re-derives SPEC 6i: a one-way receipt must be an approval or must point at one, and `verified` goes false if any does not."
             }, indent=2)
         }]
     }

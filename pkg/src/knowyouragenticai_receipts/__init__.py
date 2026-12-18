@@ -60,13 +60,15 @@ __all__ = ["canonical", "seal", "outcome_digest", "verify", "assert_ascii", "Cha
            "NonAsciiInReceipt", "BrokenChain", "ApprovalRequired",
            "VALID_DOOR_TYPES", "VALID_APPROVAL_STATUSES", "GENESIS",
            "Policy", "PolicyError", "guard", "attempt", "Refused", "ContentGate",
+           "check_cap", "WITHIN_CAP", "VIOLATION", "CANNOT_CHECK",
+           "delegation_ref", "is_delegation_ref",
            "assurance", "SELF_ATTESTED", "ANCHORED", "LEDGER_RECORDED",
            "disclose", "check_disclosure", "refusals_only", "what_this_reveals",
            "mcp"]
 
 GENESIS = "GENESIS"
 
-# SPEC 6h. "two_way" is reversible (an analyst can catch a mistake on review);
+# SPEC 6i. "two_way" is reversible (an analyst can catch a mistake on review);
 # "one_way" is consequential (closing an alert, moving money, disabling an
 # account) and gates on ApprovalRequired. Absent entirely, a receipt carries
 # neither field and is unclassified -- not failed, flagged, like every field
@@ -464,7 +466,7 @@ class Chain:
         never uses it seals byte-for-byte as before. Self-attested like every
         field, and ASCII, for the reason assert_ascii gives.
 
-        `door_type` (SPEC 6h) marks a receipt "two_way" (reversible, review
+        `door_type` (SPEC 6i) marks a receipt "two_way" (reversible, review
         catches a mistake) or "one_way" (consequential: a payment, closing an
         alert, disabling an account). Leave it unset for anything in between --
         unclassified is flagged, not failed, same as a chain from before this
@@ -584,7 +586,7 @@ class Chain:
         # quality breaks the chain. Self-attested: an address to re-run, not proof.
         if audit:
             r["audit"] = dict(audit)
-        # SPEC 6h. Present only when there is one, like the three fields above:
+        # SPEC 6i. Present only when there is one, like the three fields above:
         # a chain that never classifies a door seals byte-for-byte as it did
         # before this existed. approval_ref is an int, not a string, because it
         # names a position in THIS chain (`n`), not an address outside it.
@@ -685,5 +687,8 @@ class Chain:
 from .policy import Policy, PolicyError          # noqa: E402
 from .guard import Refused, attempt, guard       # noqa: E402
 from .content_gate import ContentGate            # noqa: E402
+from .capcheck import (                          # noqa: E402
+    CANNOT_CHECK, VIOLATION, WITHIN_CAP, check_cap)
+from .delegation import delegation_ref, is_delegation_ref   # noqa: E402
 from .disclose import (                          # noqa: E402
     check_disclosure, disclose, refusals_only, what_this_reveals)

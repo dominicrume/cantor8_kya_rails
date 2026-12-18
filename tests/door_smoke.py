@@ -2,7 +2,7 @@
 """A two-way door is reversible, so it seals with nothing extra: a mistake is
 caught on review. A one-way door is not (closing an alert, moving money,
 disabling an account), and `stamp()` refuses to seal one without a valid
-approval already sealed into the same chain (SPEC 6h).
+approval already sealed into the same chain (SPEC 6i).
 
 Built failure first (a one-way action with no approval goes through), then
 each shape `stamp()` is supposed to accept or refuse.

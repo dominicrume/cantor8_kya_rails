@@ -184,8 +184,12 @@ def capture(fn):
             code = fn()
         except SystemExit as e:
             code = "SystemExit:%s" % (e.code,)
-        except Exception as e:  # a crash is behaviour too: pin its type
-            code = "raised %s: %s" % (type(e).__name__, e)
+        except Exception as e:  # a crash is behaviour too: pin its TYPE, never its wording.
+            # The wording of a built-in error is CPython's, and it changes between versions:
+            # max() of nothing says "iterable argument is empty" on 3.13 and "arg is an empty
+            # sequence" on 3.11, so a recording of the text passed here and failed in CI
+            # (30 November 2026). The type is ours to pin; the sentence is not.
+            code = "raised %s" % type(e).__name__
     return {"stdout": out.getvalue(), "stderr": err.getvalue(),
             "result": code}
 

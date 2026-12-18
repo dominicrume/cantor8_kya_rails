@@ -1,0 +1,52 @@
+
+A  (choice, prune ownernode)
+    owner's node, BEFORE pruning       20  first A-01 last A-20
+    auditor's node, BEFORE pruning     20  first A-01 last A-20
+    auditor's node served the later marker create: True; SignalSource creates it holds: 1
+    ownernode pruned at its offset 101: pruned
+    owner's node, AFTER                 0  -   REFUSED: PARTICIPANT_PRUNED_DATA_ACCESSED
+    auditor's node, AFTER              20  first A-01 last A-20
+
+B  (plain, prune ownernode)
+    owner's node, BEFORE pruning       20  first B-01 last B-20
+    auditor's node, BEFORE pruning      0  -
+    auditor's node served the later marker create: True; SignalSource creates it holds: 2
+    ownernode pruned at its offset 288: pruned
+    owner's node, AFTER                 0  -   REFUSED: PARTICIPANT_PRUNED_DATA_ACCESSED
+    auditor's node, AFTER               0  -
+
+C  (choice, prune auditornode)
+    owner's node, BEFORE pruning       20  first C-01 last C-20
+    auditor's node, BEFORE pruning     20  first C-01 last C-20
+    auditor's node served the later marker create: True; SignalSource creates it holds: 1
+    auditornode pruned at its offset 369: pruned
+    owner's node, AFTER                20  first C-01 last C-20
+    auditor's node, AFTER               0  -   REFUSED: PARTICIPANT_PRUNED_DATA_ACCESSED
+
+D  (none, prune ownernode)
+    owner's node, BEFORE pruning       20  first D-01 last D-20
+    auditor's node, BEFORE pruning      0  -
+    auditor's node served the later marker create: True; SignalSource creates it holds: 1
+    ownernode pruned at its offset 669: pruned
+    owner's node, AFTER                 0  -   REFUSED: PARTICIPANT_PRUNED_DATA_ACCESSED
+    auditor's node, AFTER               0  -
+
+==================================================================
+A  choice observer survives owner pruning, count and positions YES
+B  plain contract observer receives no Signal exercise         YES
+C  control break, auditor's own node pruned flips the result   YES
+D  control break, no observer role reads nothing               YES
+
+SETTLED, for this build. Pruning the owner's node past 20 refusals
+left the choice observer's copy intact, the same refusals in the same order,
+while the owner's own node refused the range. The same run with
+the auditor as plain contract observer returned nothing.
+==================================================================
+
+LIMIT, and it travels with the result: two participants, one
+synchronizer, in-memory storage, Canton Community 3.4.11 on one
+laptop, not a shared network. The deduplication window was set to 1s
+on BOTH nodes by two-prunable.conf, a TEST-ONLY setting. Canton's
+default is 168h and refuses these prunes. So this shows what
+pruning does once an operator has set a short window; it does NOT
+show that a production operator would. 20 refusals, one run.

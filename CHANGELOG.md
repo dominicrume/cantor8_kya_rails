@@ -15,7 +15,7 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ### Added
 
-- **Door classification: `door_type`, `approval_status`, `approval_ref` (SPEC 6h).** A
+- **Door classification: `door_type`, `approval_status`, `approval_ref` (SPEC 6i).** A
   two-way door is reversible (an analyst can catch a mistake on review); a one-way door is
   not (closing an alert, moving money, disabling an account), and the whole point of
   telling them apart is to gate the one-way kind on a real decision instead of trusting the
@@ -40,6 +40,28 @@ meant to outlive the code that wrote them, so that bar is high.
   reference to an unclassified receipt, `auto_approved` rejected everywhere, and a decision
   and an action refused as the same receipt).
 
+- **`ContentGate`.** `Policy` and `guard` enforce a spending rule before the spend happens,
+  sealed either way. `ContentGate` is the same shape generalised to any content rule: a
+  function decides `(allowed, why)` over arbitrary content and context, the decision is
+  sealed into the chain, and `release()` returns the content only on ACCEPTED, raising the
+  same `Refused` `guard.py` already raises otherwise. Built by turning a real one-off demo
+  (an independent researcher's finding that a production AI product cited true facts and
+  never denied an ancestry claim the facts did not support) into a documented primitive:
+  the demo (`identity_gate_demo.py`) now runs on `ContentGate` itself, with its own domain
+  rule, instead of a hand-rolled gate function nothing else could reuse.
+- `kya mcp` and the standalone `knowyouragenticai_receipts` MCP server now write one line to
+  stderr on startup, pointing at a place to say you're running this for real:
+  https://github.com/dominicrume/cantor8_kya_rails/discussions/1. Neither package phones
+  home; the download count on PyPI was the only existing signal, and it is anonymous and
+  aggregate. Set `KYA_NO_BANNER=1` to silence it. Stdout, the JSON-RPC stream, is untouched.
+- **`check_cap(receipts)`, SPEC 6h.** `verify()` shows nothing was edited, but never added the amounts, so a chain
+  that accepted 60 and 60 under a cap of 100 verified. `check_cap` replays the ACCEPTED entries against the policy
+  sealed as entry one and answers `WITHIN_CAP`, `VIOLATION` (naming the entry) or `CANNOT_CHECK`. It checks the log
+  against the policy; it does not show that money moved. Python, JavaScript (`impl/js/capcheck.js`) and Go
+  (`impl/go/capcheck.go`) reproduce all 80 cases of the optional `tests/cap_vectors.json`, which is separate from the
+  21 seal vectors so no existing runner changes.
+- **`delegation_ref(digest)` and `is_delegation_ref(value)`.** Build, and recognise, the pointer `kya-os-delegation:sha256:` plus 64 lowercase hex digits for
+  `agent_ref` (SPEC 6e), and refuse a malformed one. A pointer, not the credential, and it computes no digest.
 - **Witness (SPEC 6g).** A pin kept on the chain's own disk is only as safe as that disk. A witness
   is a separate process, run as another user or on another machine, that records each pin with its
   own clock and a MAC (a keyed hash) from a key the agent never holds, and refuses a second,
@@ -54,6 +76,17 @@ meant to outlive the code that wrote them, so that bar is high.
   transparency log such as Sigstore Rekor: only a holder of the key can check it, and nobody
   outside has more than the witness operator's word. Python only, no conformance vector,
   tested on localhost only. `tests/witness_smoke.py`.
+- **Daml, `canton-refusal-record` (not the PyPI package): a commitment the ledger checks.**
+  `step-0-refusal/daml/Preimage.daml`. `Commitment` carries only the hash and the auditor
+  observes it; `PrivateAction` holds the salt, action and detail with the auditor outside it;
+  `Execute` recomputes the hash on the ledger and refuses a mismatch; `Settle` consumes the
+  Commitment and an `ExecutionResult`. The design is from the Canton forum, topic 9505:
+  pmjpawelec on 23 November 2026 (use subtransaction privacy so the hash is computed on ledger
+  without the auditor present) and michaelwhite on 24 November 2026 (separate the promise from
+  the private preimage, and make settlement consume both). Their idea, our tests: 14 scripts in
+  `PreimageTest.daml`, a measurement of the auditor's real update stream in
+  `tools/who_sees_the_preimage.py`, and 11 mutation rows. Additive only; no existing template,
+  choice or field changed, and the package version is not bumped (owner's decision).
 
 - **Pins (SPEC 6f).** A hash chain cannot tell a chain from a fresh valid one: delete the file,
   start again, and it verifies. `head_pin()` and `check_pins()` now give the count and final seal
@@ -117,6 +150,21 @@ meant to outlive the code that wrote them, so that bar is high.
   1.2.0 without this fix, and nothing here approves a release.
 
 ---
+
+## [1.5.0] — 2026-11-29
+
+### Added
+
+- **Sealed `audit` field (`Chain.stamp(..., audit=<mapping>)`).** An optional mapping sealed into the
+  receipt alongside every other field, so a receipt for work an agent PRODUCED can carry the measured
+  quality of that work: a code-quality reading, the tool and version that produced it, and a SHA-256 of
+  the full report. Altering the recorded quality breaks the chain exactly as altering the amount would.
+  Present only when supplied, exactly like `ledger_ref` and `agent_ref`, so every chain already written
+  seals byte-for-byte as before and all 20 conformance vectors are unchanged. Other-language
+  implementations already canonicalise unknown keys, so a chain with `audit` verifies cross-language
+  with no new rule. Self-attested like every field: it records what a reader can re-run against the
+  named hash, not a guarantee the reading is favourable. This is what lets the combined `kya` product
+  seal the code auditor's reading into the receipt in one step (`code_scan_and_stamp`).
 
 ## [1.4.0] — 2026-11-23, published 2026-11-26
 
