@@ -15,6 +15,45 @@ meant to outlive the code that wrote them, so that bar is high.
 
 ### Added
 
+- **Door classification: `door_type`, `approval_status`, `approval_ref` (SPEC 6i).** A
+  two-way door is reversible (an analyst can catch a mistake on review); a one-way door is
+  not (closing an alert, moving money, disabling an account), and the whole point of
+  telling them apart is to gate the one-way kind on a real decision instead of trusting the
+  agent's own word that it checked. `door_type` is one of `VALID_DOOR_TYPES` (`"two_way"` or
+  `"one_way"`) and `approval_status` one of `VALID_APPROVAL_STATUSES` (`"pending"`,
+  `"approved"`, `"rejected"`). `stamp(door_type="one_way", ...)` now accepts exactly
+  two shapes and raises `ApprovalRequired` for anything else: an APPROVAL receipt
+  (`approval_status` set to `"pending"`, `"approved"` or `"rejected"`, no `approval_ref`,
+  written under `approved_by` like every receipt), or an ACTION receipt (`approval_ref`
+  pointing at the `n` of an earlier receipt in the same chain, which must itself be
+  `door_type="one_way"` with `approval_status="approved"`). A rejected or pending decision,
+  a reference to the wrong kind of receipt, or no reference at all, all raise and seal
+  nothing: no approval, no seal. There is no `"auto_approved"`: a two-way door needs no
+  approval field, and a one-way door is never approved by default, so that value is
+  rejected outright rather than given a meaning that would let a one-way action skip the
+  gate. `door_type`, `approval_status` and `approval_ref` are present only when supplied,
+  so a chain that never classifies a door seals byte-for-byte as before. Like `ledger_ref`
+  (SPEC 6a), this is self-attested: it proves a decision was sealed into the chain before
+  the action was, not that the decision was the right one. Python only so far, no
+  conformance vector yet, `tests/door_smoke.py` (17 checks: both accepted shapes, both
+  refused shapes, a rejected decision, a pending decision, a reference to nothing, a
+  reference to an unclassified receipt, `auto_approved` rejected everywhere, and a decision
+  and an action refused as the same receipt).
+
+- **`ContentGate`.** `Policy` and `guard` enforce a spending rule before the spend happens,
+  sealed either way. `ContentGate` is the same shape generalised to any content rule: a
+  function decides `(allowed, why)` over arbitrary content and context, the decision is
+  sealed into the chain, and `release()` returns the content only on ACCEPTED, raising the
+  same `Refused` `guard.py` already raises otherwise. Built by turning a real one-off demo
+  (an independent researcher's finding that a production AI product cited true facts and
+  never denied an ancestry claim the facts did not support) into a documented primitive:
+  the demo (`identity_gate_demo.py`) now runs on `ContentGate` itself, with its own domain
+  rule, instead of a hand-rolled gate function nothing else could reuse.
+- `kya mcp` and the standalone `knowyouragenticai_receipts` MCP server now write one line to
+  stderr on startup, pointing at a place to say you're running this for real:
+  https://github.com/dominicrume/cantor8_kya_rails/discussions/1. Neither package phones
+  home; the download count on PyPI was the only existing signal, and it is anonymous and
+  aggregate. Set `KYA_NO_BANNER=1` to silence it. Stdout, the JSON-RPC stream, is untouched.
 - **`check_cap(receipts)`, SPEC 6h.** `verify()` shows nothing was edited, but never added the amounts, so a chain
   that accepted 60 and 60 under a cap of 100 verified. `check_cap` replays the ACCEPTED entries against the policy
   sealed as entry one and answers `WITHIN_CAP`, `VIOLATION` (naming the entry) or `CANNOT_CHECK`. It checks the log

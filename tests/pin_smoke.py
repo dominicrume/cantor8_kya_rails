@@ -123,8 +123,8 @@ with tempfile.TemporaryDirectory() as d:
     okr, resp = stamp(chain_file, pin_file)
     check(not okr and "replaced" in resp["error"], "a different valid chain in its place is refused")
     v = verify(chain_file, pin_file)
-    check(v["verified"] and not v["pin_check"]["matched"] and "replaced" in v["pin_check"]["reason"],
-          "verify says the chain holds but is NOT the pinned one")
+    check(not v["verified"] and not v["pin_check"]["matched"] and "replaced" in v["pin_check"]["reason"],
+          "verify's headline now agrees with pin_check: NOT the pinned one, so NOT verified")
 
     # damaged pin log stops the writer
     bad_pin = os.path.join(d, "bad.jsonl")

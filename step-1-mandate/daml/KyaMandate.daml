@@ -232,7 +232,7 @@ template KyaMandate
             refused <- create ChargeRefused with
               owner; spender; payee; amount; memo; rule; refusedAt = now
               auditor
-            kept <- create this
+            kept <- create this with spent = spent + amount
             pure TryResult with
               mandate = kept
               refusal = Some refused

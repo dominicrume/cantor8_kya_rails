@@ -593,6 +593,47 @@ one by up to a second, in the agent's favour. A live policy given a value this g
 (an exponent, a number over 64 characters) reads as `CANNOT CHECK` or `VIOLATION` here, which is
 the safe direction.
 
+## 6i. Door classification: gating a one-way action on a real decision
+
+A `two_way` door is reversible: an analyst can catch a mistake on review. A `one_way`
+door is not (closing an alert, moving money, disabling an account), and the point of
+telling them apart is to gate the one-way kind on a decision that was actually sealed,
+rather than trusting the agent's own word that it checked.
+
+A receipt MAY carry `door_type`, one of `VALID_DOOR_TYPES` (`two_way` or `one_way`).
+Only a `one_way` receipt carries `approval_status` or `approval_ref`; a `two_way`
+receipt carries neither.
+
+For `door_type="one_way"`, a producer MUST write exactly one of these two shapes,
+written under `approved_by` like every receipt. Anything else MUST raise
+`ApprovalRequired` and seal nothing:
+
+- **An APPROVAL receipt.** `approval_status` is one of `VALID_APPROVAL_STATUSES`
+  (`pending`, `approved`, `rejected`), and `approval_ref` is absent.
+- **An ACTION receipt.** `approval_ref` is the 1-based `n` of an earlier receipt in
+  the same chain, and that earlier receipt MUST itself have `door_type="one_way"`
+  and `approval_status="approved"`. `approval_status` is absent. A rejected or
+  pending decision, a reference to the wrong kind of receipt, or a reference to
+  nothing, all raise `ApprovalRequired`.
+
+There is no `auto_approved`: a one-way door is never approved by default, so that
+value is rejected outright rather than given a meaning that would let a one-way
+action skip the gate.
+
+Rules:
+
+- `door_type`, `approval_status` and `approval_ref` are present only on receipts
+  that have one, for the same canonical-form reason as `agent_ref` (§6e): a chain
+  that never classifies a door seals byte-for-byte as before.
+- Like `ledger_ref` (§6a), this is self-attested: it proves a decision was sealed
+  into the chain before the action was, not that the decision was the right one.
+- A verifier MAY independently re-derive this rule from the receipts' own content
+  rather than trusting the producer's gate at write time, so that a hand-forged but
+  internally consistent chain still fails on a one-way receipt that is not an
+  approval and does not point at one that was approved.
+- It is Python only, with no conformance vector yet, the same position Pins (§6f)
+  and Witness (§6g) started from.
+
 ## 7. Verification
 
 ```
